@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SHAPE THE MOVE — 3D Soccer</title>
+<title>SHAPE THE MOVE — Every Pass Bends the Next Shot</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,9 +19,13 @@
     </div>
     <div id="shapebar">
       <span id="shapelabel">SHAPE</span>
+      <span id="shapepips">○○○○○</span>
       <div id="shapetrack"><div id="shapefill"></div></div>
-      <span id="shapevalue">0</span>
+      <span id="shapevalue">0 / 5</span>
     </div>
+    <div id="lawbanner">EVERY PASS BENDS THE NEXT SHOT</div>
+    <div id="flash"></div>
+    <div id="dilemma" class="hidden"></div>
     <div id="banner"></div>
     <div id="result" class="hidden">
       <div id="resulttitle">FULL TIME</div>
@@ -30,8 +34,9 @@
       <div id="resultstats"></div>
       <div id="resultfoot">Press R to play again</div>
     </div>
-    <div id="help">WASD / Arrows — move &nbsp;·&nbsp; SPACE / J — pass &nbsp;·&nbsp; K / ENTER — shoot &nbsp;·&nbsp; SHIFT — sprint &nbsp;·&nbsp; Click — pass that way</div>
-    <div id="staminahint">Bars over players: stamina — sprinting and pressing drain it</div>
+    <div id="help">WASD / Arrows — move &nbsp;·&nbsp; SPACE / J — pass (+1 Shape) &nbsp;·&nbsp; K / ENTER — shoot &nbsp;·&nbsp; SHIFT — sprint &nbsp;·&nbsp; Click — pass that way</div>
+    <div id="lawstats">PASSES 0 · SHAPE 0/5 · CARRIER STAMINA — · KEEPER SAVES 90% AT THIS SHAPE</div>
+    <div id="staminahint">Carrier drains ×2 from pass 4 · under 20% stamina: no shot</div>
   </div>
   <div id="fallback" class="hidden">
     <h1>SHAPE THE MOVE</h1>

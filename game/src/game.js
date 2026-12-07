@@ -24,6 +24,8 @@ STM.createGame = function createGame() {
     goals: [],
     stats: { passes: 0, attackingPasses: 0, tackles: 0, shots: 0, saves: 0, peakShape: 0 },
     shape: 0,
+    movePasses: 0,
+    lastFlash: null,
     state: 'kickoff',
     stateT: 0,
     half: 1,
@@ -68,6 +70,7 @@ STM.resetMatch = function resetMatch(game, kickoffTeam) {
   game.goals = [];
   game.stats = { passes: 0, attackingPasses: 0, tackles: 0, shots: 0, saves: 0, peakShape: 0 };
   game.shape = 0;
+  game.movePasses = 0;
   game.passInFlight = null;
   game.lastShot = null;
   game.half = 1;
@@ -97,6 +100,8 @@ STM.resetMatch = function resetMatch(game, kickoffTeam) {
   STM.hideBanner(game);
   STM.updateScoreHud(game);
   STM.updateShapeHud(game);
+  STM.updateLawHud(game);
+  STM.hideDilemma(game);
   if (game.fallback2d) STM.drawFallback2d(game);
 };
 
@@ -104,6 +109,8 @@ STM.kickoffReset = function kickoffReset(game, kickoffTeam) {
   game.kickoffTeam = kickoffTeam;
   game.passInFlight = null;
   game.lastShot = null;
+  game.shape = 0;
+  game.movePasses = 0;
   STM.formationReset(game.players, game.attackDirHome);
   STM.resetBall(game.ball, 0, 0);
   const kicker = game.players.find(function (p) {
@@ -183,7 +190,7 @@ STM.stepHuman = function stepHuman(game, dt) {
   }
   if (input.shootQueued) {
     input.shootQueued = false;
-    if (sel.hasBall) STM.shoot(game, sel);
+    if (sel.hasBall) STM.shapeShot(game, sel);
   }
   if (input.restartQueued) {
     input.restartQueued = false;
@@ -290,7 +297,10 @@ STM.update = function update(game, dt) {
     return;
   }
   game.stats.peakShape = Math.max(game.stats.peakShape, game.shape);
-  game.shape = Math.max(0, game.shape - 0.4 * dt);
+  /* Shape is locked while the move lives — no decay. It is spent by the
+     shot or lost on the turnover, never by the clock. Carrying the ball
+     is what costs: the carrier drains, doubled from the 4th pass. */
+  STM.drainCarrier(game, dt);
 
   /* Human control, then AI for the teams it drives. */
   if (!game.aiControl.home) STM.stepHuman(game, dt);
@@ -319,21 +329,11 @@ STM.update = function update(game, dt) {
     else if (res === 'goal-away') STM.onGoal(game, 'away');
     else if (res === 'out') STM.onOut(game);
   }
-  /* Keeper save: a fast ball toward goal that meets the keeper is claimed.
-     A faster ball is harder to claim — the save radius shrinks with speed,
-     so a 26 m/s shot at the corner beats the keeper while a slow roller
-     into his arms does not. */
-  if (!game.ball.owner && STM.ballSpeed(game.ball) > 10) {
-    const defTeam = STM.opponentKey(game.ball.lastTouch || 'home');
-    const keeper = game.players.find(function (p) {
-      return p.team === defTeam && p.isKeeper;
-    });
-    const saveR = Math.max(0.6, 1.4 - STM.ballSpeed(game.ball) * 0.03);
-    if (keeper && Math.hypot(keeper.x - game.ball.x, keeper.z - game.ball.z) < saveR) {
-      STM.takeBall(game, keeper);
-      game.stats.saves++;
-    }
-  }
+  /* Keeper save: a live shot that reaches the keeper's dive reach is
+     resolved by the odds the move's Shape bought (stepKeeperClaim) — a
+     Shape-0 shot is claimed ~9 times in 10, a full-bend shot beats him
+     ~9 times in 10. */
+  STM.stepKeeperClaim(game, dt);
   STM.stepLooseBall(game);
 
   /* Selection + carrier rings follow their players. */
@@ -353,6 +353,7 @@ STM.update = function update(game, dt) {
     game.hudTimer = 0;
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
+    STM.updateLawHud(game);
   }
   if (game.fallback2d) STM.drawFallback2d(game);
 };
@@ -414,7 +415,11 @@ STM.testGoalFlow = function testGoalFlow(game) {
   if (ball.owner) { ball.owner.hasBall = false; ball.owner = null; }
   ball.x = 46; ball.z = 0.5; ball.y = STM.BALL_RADIUS;
   /* A real shot: fast, rising slightly, at the far corner, past the keeper.
-     Arc stays low from this range — a high arc from 6 m would clear the bar. */
+     Arc stays low from this range — a high arc from 6 m would clear the bar.
+     The keeper starts wrong-footed at the near post: this tests the goal
+     event and the restart, not the save (saves are the law suite's job). */
+  const keeper = game.players[6];
+  keeper.x = STM.HALF_L - 1.5; keeper.z = -5.5;
   STM.kickBall(ball, 60, 3.3, 26, 0.8);
   let steps = 0, sawGoal = false, resumed = false;
   while (steps < 60 * 12) {
@@ -426,6 +431,150 @@ STM.testGoalFlow = function testGoalFlow(game) {
   return { sawGoal: sawGoal, resumed: resumed, score: game.score, steps: steps };
 };
 
+/* The law's arithmetic, tested headlessly (the ?autotest=1 harness):
+   Shape increments and its cap, the shape lock, the ×2 carrier tax from
+   the 4th pass, the no-shot rule under 20% stamina, and the keeper's
+   save rate against straight vs fully-bent shots. */
+STM.runLawTests = function runLawTests(game) {
+  const out = {};
+  const dt = 1 / 60;
+  function freshPlay(seed) {
+    STM.reseed(seed);
+    STM.resetMatch(game, 'home');
+    game.aiControl = { home: false, away: false };
+    game.state = 'play';
+    game.clock.state = 'play';
+    game.clock.running = true;
+  }
+  function giveBall(player) {
+    if (game.ball.owner) game.ball.owner.hasBall = false;
+    game.ball.owner = null;
+    STM.takeBall(game, player);
+  }
+
+  /* 1 — each completed pass: +1 move pass, +1 Shape, capped at 5, and
+     Shape then LOCKS (no decay while the move lives). */
+  (function () {
+    freshPlay(21);
+    const order = [game.players[3], game.players[4], game.players[5],
+      game.players[1], game.players[2], game.players[4], game.players[5]];
+    giveBall(order[0]);
+    const seen = [];
+    for (let i = 1; i < order.length; i++) {
+      STM.startPass(game, order[i - 1], order[i]);
+      STM.completePass(game, game.passInFlight);
+      seen.push({ passes: game.movePasses, shape: game.shape });
+    }
+    /* Park the opponents far away so no press can end the move, then let
+       two seconds of match time pass: Shape must not decay. */
+    game.players.forEach(function (p) { if (p.team === 'away') { p.x = -50; p.z = 30; } });
+    for (let i = 0; i < 120; i++) STM.update(game, dt);
+    out.shapeIncrements = {
+      seen: seen,
+      after2s: { passes: game.movePasses, shape: game.shape },
+      pass: seen.every(function (s, i) {
+        return s.passes === i + 1 && s.shape === Math.min(5, i + 1);
+      }) && game.shape === 5 && game.movePasses === 6,
+    };
+  })();
+
+  /* 2 — the carrier tax: base drain, doubled from the 4th pass. */
+  (function () {
+    freshPlay(22);
+    const carrier = game.players[3];
+    giveBall(carrier);
+    function drainOver(seconds) {
+      carrier.stamina = 100;
+      const n = Math.round(seconds / dt);
+      for (let i = 0; i < n; i++) STM.drainCarrier(game, dt);
+      return +(100 - carrier.stamina).toFixed(2);
+    }
+    game.movePasses = 0;
+    const at0 = drainOver(1);
+    game.movePasses = 3;
+    const at3 = drainOver(1);
+    game.movePasses = 4;
+    const at4 = drainOver(1);
+    out.carrierTax = {
+      drainPerSec: { pass0: at0, pass3: at3, pass4: at4 },
+      pass: Math.abs(at0 - 2.6) < 0.05 && Math.abs(at3 - 2.6) < 0.05 &&
+        Math.abs(at4 - 5.2) < 0.05,
+    };
+  })();
+
+  /* 3 — under 20% stamina the shot is refused: a pass comes out instead,
+     the reason flashes, and no shot is recorded. */
+  (function () {
+    freshPlay(23);
+    const carrier = game.players[5];
+    carrier.x = 30; carrier.z = 0; carrier.facing = 0;
+    carrier.stamina = 18;
+    giveBall(carrier);
+    game.shape = 3; game.movePasses = 3;
+    const shotsBefore = game.stats.shots;
+    const res = STM.shapeShot(game, carrier);
+    out.noShot = {
+      result: res,
+      flash: game.lastFlash,
+      shotsRecorded: game.stats.shots - shotsBefore,
+      passStarted: !!game.passInFlight || game.ball.owner !== carrier,
+      pass: res === 'blocked' && game.stats.shots === shotsBefore &&
+        !!game.lastFlash && game.lastFlash.indexOf('TOO SPENT') === 0,
+    };
+  })();
+
+  /* 4 — keeper save-rate sanity: 400 shots at Shape 0 and at Shape 5,
+     resolved against a keeper holding his line. */
+  (function () {
+    const trials = 400;
+    const keeper = game.players[6]; /* away GK */
+    function runShape(shapeVal, seed) {
+      STM.reseed(seed);
+      let saved = 0, goals = 0, missed = 0;
+      for (let t = 0; t < trials; t++) {
+        STM.resetMatch(game, 'home');
+        game.state = 'play'; game.clock.state = 'play'; game.clock.running = true;
+        const shooter = game.players[5];
+        shooter.x = 34; shooter.z = (t % 2 === 0 ? 6 : -6); shooter.facing = 0;
+        shooter.stamina = 100;
+        giveBall(shooter);
+        game.shape = shapeVal; game.movePasses = shapeVal;
+        STM.shapeShot(game, shooter);
+        let done = false;
+        for (let s = 0; s < 200 && !done; s++) {
+          const r = STM.stepBall(game.ball, dt);
+          keeper.x = STM.HALF_L - 1.5;
+          keeper.z = Math.max(-6, Math.min(6, game.ball.z * 0.45));
+          if (r === 'goal-home') { goals++; done = true; break; }
+          if (r === 'out') { missed++; done = true; break; }
+          /* The same claim path the match loop runs. */
+          const savesBefore = game.stats.saves;
+          STM.stepKeeperClaim(game, dt);
+          if (game.stats.saves > savesBefore) { saved++; done = true; }
+        }
+        if (!done) missed++;
+      }
+      const onTarget = saved + goals;
+      return {
+        saved: saved, goals: goals, missed: missed,
+        saveRateOnTarget: onTarget ? +(saved / onTarget).toFixed(3) : null,
+        odds: STM.keeperSaveOdds(shapeVal),
+      };
+    }
+    const s0 = runShape(0, 101);
+    const s5 = runShape(5, 202);
+    out.keeperRates = {
+      shape0: s0, shape5: s5,
+      pass: Math.abs(s0.saveRateOnTarget - s0.odds) < 0.08 &&
+        Math.abs(s5.saveRateOnTarget - s5.odds) < 0.08,
+    };
+  })();
+
+  out.allPass = !!(out.shapeIncrements.pass && out.carrierTax.pass &&
+    out.noShot.pass && out.keeperRates.pass);
+  return out;
+};
+
 STM.boot = function boot() {
   const game = STM.createGame();
   window.__shapeTheMove = {
@@ -435,7 +584,9 @@ STM.boot = function boot() {
     state: function () {
       return {
         state: game.clock.state, clock: STM.clockLabel(game.clock),
-        score: game.score, shape: Math.round(game.shape),
+        score: game.score, shape: game.shape, movePasses: game.movePasses,
+        carrierStamina: game.ball.owner ? Math.round(game.ball.owner.stamina) : null,
+        lastFlash: game.lastFlash,
         ball: { x: +game.ball.x.toFixed(2), z: +game.ball.z.toFixed(2), owner: game.ball.owner ? game.ball.owner.id : null },
       };
     },
@@ -443,6 +594,11 @@ STM.boot = function boot() {
   const parsed = STM.parseShot();
   if (parsed.shot) {
     STM.applyShot(game, parsed.shot, parsed.seed);
+  } else if (parsed.autotest) {
+    /* Headless behaviour suite for the law's arithmetic (CDP harness). */
+    game.shotMode = true;
+    window.__autotest = STM.runLawTests(game);
+    window.__shotReady = true;
   } else {
     STM.resetMatch(game, 'home');
     STM.showBanner(game, 'KICK OFF', true);

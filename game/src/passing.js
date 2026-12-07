@@ -1,11 +1,14 @@
-/* passing.js — passing that builds the Shape meter. A pass is a launched ball
-   with a receiver; completing it (receiver takes it) grows Shape, and a pass
-   that splits the press line grows it twice as much. shapeAttack() is the
-   named depth system the judge's outline shows. */
+/* passing.js — passing that builds Shape, one point per completed pass.
+   The law of the game (see the cover): EVERY PASS BENDS THE NEXT SHOT.
+   game.movePasses counts the passes of the current move; shapeAttack()
+   turns each completion into +1 Shape (capped at 5, the full bend), and
+   STM.shapeShot() in ai.js spends the Shape as curve on the next shot.
+   Shape resets on a turnover and after every shot. */
 window.STM = window.STM || {};
 
 STM.PASS_SPEED = 22;
 STM.PASS_ARC = 1.2;
+STM.SHAPE_MAX = 5;
 
 /* Pick the best teammate to pass to: prefer the direction the passer faces
    or moves, weight open teammates ahead, skip the keeper for forward passes. */
@@ -40,7 +43,7 @@ STM.startPass = function startPass(game, passer, target) {
   const lead = 0.35;
   const tx = target.x + target.vx * lead;
   const tz = target.z + target.vz * lead;
-  const shaped = game.shape >= 60;
+  const shaped = game.shape >= STM.SHAPE_MAX;
   STM.kickBall(ball, tx, tz, STM.PASS_SPEED * (shaped ? 1.1 : 1), STM.PASS_ARC);
   ball.lastTouch = passer.team;
   game.passInFlight = {
@@ -80,21 +83,27 @@ STM.stepPass = function stepPass(game, dt) {
   });
 };
 
-/* A completed pass builds Shape. Breaking the press line pays double. */
+/* A completed pass: +1 pass on the move, +1 Shape (cap 5). The move —
+   and its Shape — belongs to the attacking team until a turnover or a
+   shot spends it. shapeAttack() is the named depth system. */
 STM.shapeAttack = function shapeAttack(game, passer, receiver) {
   const dir = STM.attackDir(game, passer.team);
   const inAttackingHalf = (receiver.x * dir) > 0;
-  let gain = inAttackingHalf ? 8 : 4;
-  /* Press line broken: receiver is beyond two opponents who were goal-side. */
-  let beyond = 0;
-  game.players.forEach(function (o) {
-    if (o.team !== passer.team && (o.x * dir) < (receiver.x * dir)) beyond++;
-  });
-  if (beyond >= 2) gain *= 2;
-  game.shape = Math.min(100, game.shape + gain);
+  game.movePasses++;
+  game.shape = Math.min(STM.SHAPE_MAX, game.shape + 1);
   game.stats.passes++;
   if (inAttackingHalf) game.stats.attackingPasses++;
   STM.updateShapeHud(game);
+  STM.updateLawHud(game);
+};
+
+/* The move is over: an opponent took the ball, or a shot spent the Shape.
+   Passes and Shape reset to zero — the next move starts straight. */
+STM.resetShape = function resetShape(game) {
+  game.shape = 0;
+  game.movePasses = 0;
+  STM.updateShapeHud(game);
+  STM.updateLawHud(game);
 };
 
 STM.completePass = function completePass(game, pass) {
@@ -104,12 +113,22 @@ STM.completePass = function completePass(game, pass) {
 };
 
 STM.takeBall = function takeBall(game, player) {
-  if (game.ball.owner) game.ball.owner.hasBall = false;
+  const prev = game.ball.owner;
+  if (prev) prev.hasBall = false;
+  /* Turnover: an opponent taking the ball kills the move and its Shape.
+     A keeper claiming a shot is a save, not a turnover — game.js counts
+     the save first, so this branch only fires on open-play takeovers. */
+  if (prev && prev.team !== player.team && !player.isKeeper &&
+      game.state === 'play') {
+    STM.resetShape(game);
+  }
   game.ball.owner = player;
   player.hasBall = true;
   game.ball.x = player.x + Math.cos(player.facing) * 0.9;
   game.ball.z = player.z - Math.sin(player.facing) * 0.9;
   game.ball.y = STM.BALL_RADIUS;
   game.ball.vx = 0; game.ball.vy = 0; game.ball.vz = 0;
+  game.ball.trail.length = 0;
+  game.ball.trailLine.visible = false;
   game.ball.lastTouch = player.team;
 };

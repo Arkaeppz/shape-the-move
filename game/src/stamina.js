@@ -24,6 +24,26 @@ STM.canSprint = function canSprint(player) {
   return player.stamina > STM.STAMINA_SPRINT_FLOOR;
 };
 
+/* The Shape tax (the law's cost): carrying the ball drains stamina, and
+   from the 4th pass of a move the drain doubles — a long move spends the
+   carrier. Returns the multiplier for the move's current pass count. */
+STM.SHAPE_TAX_FROM_PASS = 4;
+STM.SHAPE_TAX_MULT = 2;
+STM.CARRIER_DRAIN = 2.6;
+STM.NO_SHOOT_STAMINA = 20;
+
+STM.carrierDrainMult = function carrierDrainMult(game) {
+  return game.movePasses >= STM.SHAPE_TAX_FROM_PASS ? STM.SHAPE_TAX_MULT : 1;
+};
+
+/* One tick of carrying: drain the carrier, doubled once the move reaches
+   the tax threshold. Called from the main loop while the ball is owned. */
+STM.drainCarrier = function drainCarrier(game, dt) {
+  const carrier = game.ball.owner;
+  if (!carrier || carrier.isKeeper) return;
+  STM.drainStamina(carrier, STM.CARRIER_DRAIN * STM.carrierDrainMult(game) * dt);
+};
+
 /* Speed for a player this tick: sprint only while stamina allows it. */
 STM.playerSpeed = function playerSpeed(player, sprinting) {
   const base = player.hasBall ? 6.2 : 7.2;

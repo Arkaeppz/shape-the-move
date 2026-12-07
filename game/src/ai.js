@@ -69,7 +69,7 @@ STM.aiPlayer = function aiPlayer(game, p, dt) {
       return o.team !== p.team && Math.hypot(o.x - p.x, o.z - p.z) < STM.AI_PASS_WHEN_PRESSED;
     });
     if (goalD < STM.AI_SHOOT_RANGE && STM.rng() < STM.AI_SHOOT_PROB * dt * 2.2) {
-      STM.shoot(game, p);
+      STM.shapeShot(game, p);
       return;
     }
     if (pressed && STM.rng() < 0.8 * dt * 2) {
@@ -133,20 +133,105 @@ STM.stepAI = function stepAI(game, dt) {
   });
 };
 
-/* A shot at the opponent's goal: rises on an arc, spread by distance and
-   by Shape — a shaped move shoots straighter. */
-STM.shoot = function shoot(game, shooter) {
+/* shapeShot() — the shot, and where the law lands: EVERY PASS BENDS THE
+   NEXT SHOT. The shot's curve is the move's Shape spent as bend: Shape 0
+   flies straight at the middle of the goal, where the keeper saves ~9 of
+   10; each Shape point bends the ball further toward the far corner and
+   drags the keeper's save odds down, until at Shape 5 the bend beats him
+   ~9 of 10. A carrier under 20% stamina cannot shoot at all: the attempt
+   becomes a pass (or a clearance) and the reason flashes on screen. */
+STM.SHOT_SPEED = 27;
+STM.KEEPER_SAVE_BASE = 0.90;
+STM.KEEPER_SAVE_PER_SHAPE = 0.16;
+
+STM.keeperSaveOdds = function keeperSaveOdds(shape) {
+  return Math.max(0.08, STM.KEEPER_SAVE_BASE - STM.KEEPER_SAVE_PER_SHAPE * shape);
+};
+
+STM.shapeShot = function shapeShot(game, shooter) {
   const dir = STM.attackDir(game, shooter.team);
   const goalX = dir * STM.HALF_L;
+  const shape = game.shape;
+
+  /* Spent legs cannot shoot: the attempt becomes a pass to the best
+     teammate, or a clearance upfield when nobody shows for it. */
+  if (shooter.stamina < STM.NO_SHOOT_STAMINA) {
+    STM.flashReason(game, 'TOO SPENT TO SHOOT — ' + Math.round(shooter.stamina) + '% STAMINA');
+    const t = STM.choosePassTarget(shooter, game.players, dir, 0, dir);
+    if (t) STM.startPass(game, shooter, t);
+    else {
+      STM.kickBall(game.ball, shooter.x + dir * 22, shooter.z * 0.4, 20, 2.5);
+      game.ball.lastTouch = shooter.team;
+      shooter.hasBall = false;
+    }
+    return 'blocked';
+  }
+
   const d = Math.hypot(goalX - shooter.x, shooter.z);
-  const shaped = game.shape >= 60;
-  const spread = (shaped ? 1.4 : 2.6) + d * 0.02;
-  const tz = (STM.rng() * 2 - 1) * spread;
-  const speed = 24 + Math.min(8, d * 0.15);
-  const arc = 2.2 + STM.rng() * 2.4;
-  STM.kickBall(game.ball, goalX + dir * 2, tz, speed, arc);
+  const bend = shape / STM.SHAPE_MAX;              /* 0 straight → 1 full bend */
+  const side = STM.rng() < 0.5 ? -1 : 1;
+  /* Aim: at Shape 0, straight at the keeper's corner (±1.1). As Shape
+     grows the aim starts wider and wider of the far post, and the curve
+     — signed toward the goal centre — curls it back inside. At Shape 5
+     it starts 4.7 wide and bends ~3.6 m back in. */
+  const aimZ = side * (1.1 + bend * 3.6) + (STM.rng() * 2 - 1) * 0.3;
+  const curve = -side * dir * bend * bend * 15;
+  const flight = Math.max(0.3, d / STM.SHOT_SPEED);
+  const arc = Math.min(2.3, 0.8 + d * 0.05) + STM.rng() * 0.4;
+  STM.kickBall(game.ball, goalX + dir * 2, aimZ, STM.SHOT_SPEED,
+    arc, curve, flight * 0.95);
   game.ball.lastTouch = shooter.team;
   shooter.hasBall = false;
   game.stats.shots++;
-  game.lastShot = { team: shooter.team, at: game.clock.seconds };
+  game.lastShot = {
+    team: shooter.team, at: game.clock.seconds,
+    shape: shape, odds: STM.keeperSaveOdds(shape),
+    passes: game.movePasses,
+    resolved: false, outcome: null,
+  };
+  /* The Shape is spent: win or lose, the next move starts straight. */
+  STM.resetShape(game);
+  return 'shot';
+};
+
+/* The keeper's claim on a live shot, resolved by the odds the move's
+   Shape bought: roll once per shot as the ball reaches him. A ball that
+   never threatens the goal mouth is still claimed as a loose ball. */
+STM.resolveKeeperSave = function resolveKeeperSave(game, keeper) {
+  const shot = game.lastShot;
+  if (shot && shot.team !== keeper.team) {
+    if (!shot.resolved) {
+      shot.resolved = true;
+      if (STM.rng() < shot.odds) {
+        shot.outcome = 'saved';
+        STM.takeBall(game, keeper);
+        game.stats.saves++;
+        return true;
+      }
+      shot.outcome = 'beaten';
+      return false; /* The bend beat him: the ball flies on to the goal. */
+    }
+    return false; /* Already resolved: a beaten shot is never re-claimed. */
+  }
+  STM.takeBall(game, keeper);
+  game.stats.saves++;
+  return true;
+};
+
+/* One tick of the keeper's claim: a fast loose ball inside his dive
+   reach (2.6 m) is resolved — by the Shape odds when it is a live shot.
+   Shared by the match loop and the law tests, so both measure the same
+   code path. */
+STM.stepKeeperClaim = function stepKeeperClaim(game, dt) {
+  const ball = game.ball;
+  if (ball.owner || STM.ballSpeed(ball) <= 10) return false;
+  const defTeam = STM.opponentKey(ball.lastTouch || 'home');
+  const keeper = game.players.find(function (p) {
+    return p.team === defTeam && p.isKeeper;
+  });
+  if (!keeper) return false;
+  if (Math.hypot(keeper.x - ball.x, keeper.z - ball.z) < 2.6) {
+    return STM.resolveKeeperSave(game, keeper);
+  }
+  return false;
 };

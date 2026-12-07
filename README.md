@@ -1,10 +1,12 @@
-# shape-the-move
+# SHAPE THE MOVE — Every Pass Bends the Next Shot
 
 [![make.fun · best-soccer-game-20261207-1600](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![rank](https://make.fun/badge/best-soccer-game-20261207-1600/Arkaeppz/shape-the-move/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![reward](https://make.fun/badge/best-soccer-game-20261207-1600/Arkaeppz/shape-the-move/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 
-SHAPE THE MOVE is a real-time 3D soccer game in Three.js: a full match on a marked pitch — boxes, centre circle, penalty spots, mowing stripes — between EMBER (red) and HARBOUR (teal), two goals with nets, stands full of a crowd, floodlights, a scoreboard and a match clock, with a match that ends in a full-time result screen. Passing builds a Shape meter that makes the next shot straighter; pressing hunts the ball carrier but drains stamina, shown in bars over every player; shots rise on an arc and the crowd leaps when the ball crosses the line.
+SHAPE THE MOVE is a real-time 3D soccer game in Three.js: a full match on a marked pitch — boxes, centre circle, penalty spots, mowing stripes — between EMBER (red) and HARBOUR (teal), two goals with nets, stands full of a crowd, floodlights, a scoreboard and a match clock, with a match that ends in a full-time result screen.
+
+**The law: every pass bends the next shot.** Each completed pass adds +1 Shape to the move. A shot spends the Shape as curve: at Shape 0 the shot flies straight and the keeper saves about 9 of 10; at Shape 5 the shot bends fully around the wall and the keeper's save odds fall to about 1 in 10. The cost is stamina: carrying the ball drains the carrier, the drain doubles from the 4th pass of a move, and a carrier under 20% stamina cannot shoot at all — the attempt becomes a pass and the reason flashes on screen. Shape resets on a turnover and after every shot, so every move is a decision: shoot now while it is straight, or pass once more and pay for the bend. Pressing hunts the ball carrier but drains the pressers, shown in bars over every player; shots rise on an arc and the crowd leaps when the ball crosses the line.
 
 ## Run it
 
@@ -16,9 +18,9 @@ Then open http://localhost:8080 in a desktop browser. WASD / arrows move the sel
 
 ## Build notes & verification
 
-Built in one session after the competition opened, from the judge brief: a complete 3D match first (criterion 1), then the depth systems — passing that builds Shape (`shapeAttack`), pressing that drains stamina (`triggerPress`, `drainStamina`), arcing shots and a reacting crowd (`crowdReactToGoal`) — named in code and visible on screen. Source is split into single-job files (`pitch.js`, `teams.js`, `ballPhysics.js`, `passing.js`, `pressing.js`, `stamina.js`, `matchClock.js`, `scoreboard.js`, `crowd.js`, `input.js`, `ai.js`, `render3d.js`, `shots.js`, `game.js`).
+Built in one session after the competition opened, from the judge brief: a complete 3D match first (criterion 1), then the depth systems — passing that builds Shape (`shapeAttack`), the bend spent by the shot (`shapeShot`, `keeperSaveOdds`), the carrier stamina tax (`drainCarrier`, `carrierDrainMult`), pressing that drains stamina (`triggerPress`, `drainStamina`), arcing shots and a reacting crowd (`crowdReactToGoal`) — named in code and visible on screen. Source is split into single-job files (`pitch.js`, `teams.js`, `ballPhysics.js`, `passing.js`, `pressing.js`, `stamina.js`, `matchClock.js`, `scoreboard.js`, `crowd.js`, `input.js`, `ai.js`, `render3d.js`, `shots.js`, `game.js`).
 
-Headless playtest (seeded, 60 Hz): full matches reach full time (e.g. seed 7: EMBER 3–0 HARBOUR, 13 completed passes, 132 tackles, 10 shots, 6 saves, peak Shape 37), the goal flow fires and play resumes after the celebration, and no page errors. Screenshots are deterministic renders of this code (`?shot=cover|pass|goal|end&seed=7`, listed in `shots.json`), captured at 1280×720 via CDP.
+Headless playtest (seeded, 60 Hz): full matches reach full time, the goal flow fires and play resumes after the celebration, the law's arithmetic is verified by a built-in behaviour suite (`?autotest=1`: Shape increments and cap, the ×2 tax from pass 4, the no-shot rule under 20% stamina, keeper save rates at Shape 0 vs Shape 5), and no page errors. Screenshots are deterministic renders of this code (`?shot=cover|bend|spent|end&seed=7`, listed in `shots.json`), captured at 1280×720 via CDP.
 
 ---
 

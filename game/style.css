@@ -29,7 +29,42 @@ body { font-family: Arial, Helvetica, sans-serif; color: #fff; }
 #shapetrack { width: 180px; height: 12px; background: #123324; border: 1px solid #4a7a5c; border-radius: 6px; overflow: hidden; }
 #shapefill { height: 100%; width: 0%; background: linear-gradient(90deg, #2fd6c8, #ffe14d); transition: width 0.2s; }
 #shapefill.shaped { background: linear-gradient(90deg, #ffe14d, #ff9a3d); }
-#shapevalue { color: #ffe14d; min-width: 26px; text-align: right; }
+#shapevalue { color: #ffe14d; min-width: 44px; text-align: right; }
+#shapepips { color: #ffe14d; font-size: 13px; letter-spacing: 3px; min-width: 78px; }
+
+#lawbanner {
+  position: absolute; top: 100px; left: 50%; transform: translateX(-50%);
+  background: linear-gradient(90deg, #7a2d00, #b35400, #7a2d00);
+  border: 2px solid #ffe14d; border-radius: 6px; padding: 6px 22px;
+  font-size: 21px; font-weight: bold; letter-spacing: 3px; color: #ffe14d;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); white-space: nowrap;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+}
+
+#flash {
+  position: absolute; top: 148px; left: 50%; transform: translateX(-50%);
+  background: rgba(120, 10, 10, 0.88); border: 2px solid #ff5a4d; border-radius: 6px;
+  padding: 6px 16px; font-size: 17px; font-weight: bold; letter-spacing: 1px;
+  color: #ffd9d4; white-space: nowrap; opacity: 0; transition: opacity 0.15s;
+}
+#flash.show { opacity: 1; }
+
+#dilemma {
+  position: absolute; right: 18px; bottom: 64px; width: 400px;
+  background: rgba(6, 20, 12, 0.93); border: 3px solid #ffe14d; border-radius: 10px;
+  padding: 14px 18px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.65);
+}
+.dilemma-title { font-size: 17px; font-weight: bold; letter-spacing: 1px; color: #ffe14d; margin-bottom: 8px; }
+.dilemma-opt { font-size: 14.5px; line-height: 1.45; color: #e6f4ec; margin-top: 6px; }
+.dilemma-opt b { color: #fff; }
+.dilemma-opt .loser { color: #ff5a4d; font-weight: bold; white-space: nowrap; }
+
+#lawstats {
+  position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%);
+  background: rgba(6, 20, 12, 0.88); border: 1px solid #4a7a5c; border-radius: 6px;
+  padding: 6px 18px; font-size: 15px; font-weight: bold; letter-spacing: 1.5px;
+  color: #ffe14d; white-space: nowrap;
+}
 
 #banner {
   position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%);
