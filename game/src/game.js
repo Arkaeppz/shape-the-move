@@ -1,0 +1,474 @@
+/* game.js — SHAPE THE MOVE: the match state machine, the main loop, the
+   human control wiring and the headless full-match autotest.
+   States: kickoff -> play -> goal -> kickoff ... halftime -> kickoff ...
+   fulltime (result screen). The clock runs only while the ball is live. */
+window.STM = window.STM || {};
+
+STM.createGame = function createGame() {
+  const canvas = document.getElementById('pitch3d');
+  const renderer = STM.createRenderer(canvas);
+  const game = {
+    canvas: canvas,
+    renderer: null,
+    scene: null,
+    camera: null,
+    players: [],
+    ring: null,
+    carrierRing: null,
+    ball: null,
+    crowd: null,
+    scoreboard: STM.createScoreboard(),
+    input: null,
+    clock: STM.createClock(),
+    score: { home: 0, away: 0 },
+    goals: [],
+    stats: { passes: 0, attackingPasses: 0, tackles: 0, shots: 0, saves: 0, peakShape: 0 },
+    shape: 0,
+    state: 'kickoff',
+    stateT: 0,
+    half: 1,
+    attackDirHome: 1,
+    kickoffTeam: 'home',
+    selected: null,
+    aiControl: { home: false, away: true },
+    passInFlight: null,
+    lastShot: null,
+    shotMode: false,
+    framesRendered: 0,
+    pressTimer: 0,
+    fallback2d: false,
+  };
+  if (!renderer) {
+    game.fallback2d = true;
+    document.getElementById('fallback').classList.remove('hidden');
+    document.getElementById('hud').classList.add('hidden');
+    canvas.classList.add('hidden');
+  } else {
+    const built = STM.createScene();
+    game.scene = built.scene;
+    game.camera = STM.createCamera();
+    game.renderer = {
+      renderer: renderer, scene: built.scene, camera: game.camera,
+      render: function () { renderer.render(built.scene, game.camera); },
+    };
+    STM.buildPitch(built.scene);
+    const teams = STM.createTeams(built.scene);
+    game.players = teams.players;
+    game.ring = teams.ring;
+    game.carrierRing = teams.carrierRing;
+    game.ball = STM.createBall(built.scene);
+    game.crowd = STM.createCrowd(built.scene);
+  }
+  game.input = STM.createInput(canvas, game);
+  return game;
+};
+
+STM.resetMatch = function resetMatch(game, kickoffTeam) {
+  game.score = { home: 0, away: 0 };
+  game.goals = [];
+  game.stats = { passes: 0, attackingPasses: 0, tackles: 0, shots: 0, saves: 0, peakShape: 0 };
+  game.shape = 0;
+  game.passInFlight = null;
+  game.lastShot = null;
+  game.half = 1;
+  game.attackDirHome = 1;
+  game.kickoffTeam = kickoffTeam || 'home';
+  game.clock = STM.createClock();
+  game.clock.state = 'kickoff';
+  game.state = 'kickoff';
+  game.stateT = 0;
+  STM.formationReset(game.players, game.attackDirHome);
+  game.players.forEach(function (p) { p.stamina = 100; });
+  STM.resetBall(game.ball, 0, 0);
+  const kicker = game.players.find(function (p) {
+    return p.team === game.kickoffTeam && p.role === 'MF';
+  });
+  if (kicker) {
+    /* The kicker stands over the ball at the centre spot for kickoff. */
+    kicker.x = 0; kicker.z = -1.5;
+    const dir = kicker.team === 'home' ? game.attackDirHome : -game.attackDirHome;
+    kicker.facing = dir > 0 ? 0 : Math.PI;
+    STM.takeBall(game, kicker);
+  }
+  game.selected = game.players.find(function (p) {
+    return p.team === 'home' && p.role === 'MF';
+  });
+  STM.hideResult(game);
+  STM.hideBanner(game);
+  STM.updateScoreHud(game);
+  STM.updateShapeHud(game);
+  if (game.fallback2d) STM.drawFallback2d(game);
+};
+
+STM.kickoffReset = function kickoffReset(game, kickoffTeam) {
+  game.kickoffTeam = kickoffTeam;
+  game.passInFlight = null;
+  game.lastShot = null;
+  STM.formationReset(game.players, game.attackDirHome);
+  STM.resetBall(game.ball, 0, 0);
+  const kicker = game.players.find(function (p) {
+    return p.team === kickoffTeam && p.role === 'MF';
+  });
+  if (kicker) {
+    /* The kicker stands over the ball at the centre spot for kickoff. */
+    kicker.x = 0; kicker.z = -1.5;
+    const dir = kicker.team === 'home' ? game.attackDirHome : -game.attackDirHome;
+    kicker.facing = dir > 0 ? 0 : Math.PI;
+    STM.takeBall(game, kicker);
+  }
+  game.selected = game.players.find(function (p) {
+    return p.team === 'home' && p.role === 'MF';
+  });
+  game.state = 'kickoff';
+  game.stateT = 0;
+  game.clock.running = false;
+  game.clock.state = 'play';
+  STM.updateScoreHud(game);
+};
+
+STM.onGoal = function onGoal(game, scoringTeam) {
+  game.score[scoringTeam]++;
+  const scorerName = scoringTeam === 'home' ? 'Ember #9' : 'Harbour #10';
+  game.goals.push({ team: scoringTeam, scorerName: scorerName, at: game.clock.seconds });
+  STM.crowdReactToGoal(game.crowd, scoringTeam);
+  STM.showBanner(game, 'GOAL!', false);
+  STM.updateScoreHud(game);
+  game.state = 'goal';
+  game.stateT = 0;
+  game.clock.running = false;
+  game.passInFlight = null;
+};
+
+STM.onOut = function onOut(game) {
+  /* Throw-in: ball back on the touchline, to the team that did not touch
+     it last. No stoppage state — play resumes at once. */
+  const ball = game.ball;
+  ball.x = Math.max(-STM.HALF_L + 1, Math.min(STM.HALF_L - 1, ball.x));
+  ball.z = Math.max(-STM.HALF_W + 1, Math.min(STM.HALF_W - 1, ball.z));
+  ball.y = STM.BALL_RADIUS;
+  ball.vx = 0; ball.vy = 0; ball.vz = 0;
+  const taker = STM.nearestToBall(game.players,
+    STM.opponentKey(ball.lastTouch || 'away'), ball);
+  if (taker) STM.takeBall(game, taker);
+  STM.showBanner(game, 'THROW-IN', true);
+};
+
+STM.stepHuman = function stepHuman(game, dt) {
+  const input = game.input;
+  const sel = game.selected;
+  if (!sel) return;
+  const mv = STM.moveVector(input);
+  if (mv.active) {
+    const speed = STM.playerSpeed(sel, input.sprint);
+    sel.x += mv.x * speed * dt;
+    sel.z += mv.z * speed * dt;
+    sel.facing = Math.atan2(-mv.z, mv.x);
+    sel.speed = speed;
+    if (input.sprint && STM.canSprint(sel)) STM.drainStamina(sel, STM.STAMINA_SPRINT_DRAIN * dt);
+    else STM.regenStamina(sel, dt, true);
+  } else {
+    STM.regenStamina(sel, dt, false);
+    sel.speed = 0;
+  }
+  /* Keep the selected player on the pitch. */
+  sel.x = Math.max(-STM.HALF_L - 2, Math.min(STM.HALF_L + 2, sel.x));
+  sel.z = Math.max(-STM.HALF_W - 2, Math.min(STM.HALF_W + 2, sel.z));
+  if (input.switchQueued) {
+    input.switchQueued = false;
+    STM.cycleSelected(game);
+  }
+  if (input.passQueued) {
+    input.passQueued = false;
+    if (sel.hasBall) STM.humanPass(game, sel);
+  }
+  if (input.shootQueued) {
+    input.shootQueued = false;
+    if (sel.hasBall) STM.shoot(game, sel);
+  }
+  if (input.restartQueued) {
+    input.restartQueued = false;
+    if (game.clock.state === 'fulltime') STM.resetMatch(game, 'home');
+  }
+};
+
+STM.humanPass = function humanPass(game, passer) {
+  const input = game.input;
+  let dirX, dirZ;
+  if (input.clickX !== null && input.clickZ !== null) {
+    const dx = input.clickX - passer.x, dz = input.clickZ - passer.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dirX = dx / d; dirZ = dz / d;
+    input.clickX = null; input.clickZ = null;
+  } else {
+    const mv = STM.moveVector(input);
+    dirX = mv.active ? mv.x : Math.cos(passer.facing);
+    dirZ = mv.active ? mv.z : -Math.sin(passer.facing);
+  }
+  const target = STM.choosePassTarget(passer, game.players, dirX, dirZ,
+    STM.attackDir(game, passer.team));
+  if (target) STM.startPass(game, passer, target);
+};
+
+STM.cycleSelected = function cycleSelected(game) {
+  const ball = game.ball;
+  const home = game.players.filter(function (p) { return p.team === 'home'; });
+  home.sort(function (a, b) {
+    return Math.hypot(a.x - ball.x, a.z - ball.z) - Math.hypot(b.x - ball.x, b.z - ball.z);
+  });
+  const i = home.indexOf(game.selected);
+  game.selected = home[(i + 1) % home.length];
+};
+
+STM.autoSelect = function autoSelect(game) {
+  const ball = game.ball;
+  if (ball.owner && ball.owner.team === 'home') {
+    game.selected = ball.owner;
+    return;
+  }
+  if (!ball.owner) {
+    const near = STM.nearestToBall(game.players, 'home', ball);
+    if (near && near !== game.selected) game.selected = near;
+  }
+};
+
+STM.stepLooseBall = function stepLooseBall(game) {
+  const ball = game.ball;
+  if (ball.owner || game.passInFlight) return;
+  if (STM.ballSpeed(ball) > 3) return;
+  game.players.forEach(function (p) {
+    if (Math.hypot(p.x - ball.x, p.z - ball.z) < 1.2) STM.takeBall(game, p);
+  });
+};
+
+STM.update = function update(game, dt) {
+  const clock = game.clock;
+  if (game.state === 'kickoff') {
+    game.stateT += dt;
+    if (game.stateT >= 1.0) {
+      game.state = 'play';
+      clock.state = 'play';
+      clock.running = true;
+      STM.hideBanner(game);
+    }
+    return;
+  }
+  if (game.state === 'goal') {
+    game.stateT += dt;
+    if (game.stateT >= 3.0) {
+      STM.hideBanner(game);
+      STM.kickoffReset(game, STM.opponentKey(game.goals[game.goals.length - 1].team));
+    }
+    return;
+  }
+  if (game.state === 'halftime') {
+    game.stateT += dt;
+    if (game.stateT >= 4.0) {
+      STM.hideBanner(game);
+      game.half = 2;
+      game.clock.half = 2;
+      game.attackDirHome = -1;
+      STM.kickoffReset(game, 'away');
+    }
+    return;
+  }
+  if (game.state === 'fulltime' || game.state !== 'play') return;
+
+  /* Live play. */
+  const mark = STM.stepClock(clock, dt);
+  if (mark === 'halftime') {
+    game.state = 'halftime';
+    game.stateT = 0;
+    STM.showBanner(game, 'HALF TIME', true);
+    return;
+  }
+  if (mark === 'fulltime') {
+    game.state = 'fulltime';
+    clock.state = 'fulltime';
+    STM.showBanner(game, 'FULL TIME', true);
+    STM.showResult(game);
+    STM.updateScoreHud(game);
+    return;
+  }
+  game.stats.peakShape = Math.max(game.stats.peakShape, game.shape);
+  game.shape = Math.max(0, game.shape - 0.4 * dt);
+
+  /* Human control, then AI for the teams it drives. */
+  if (!game.aiControl.home) STM.stepHuman(game, dt);
+  STM.stepAI(game, dt);
+  STM.autoSelect(game);
+
+  /* Pressing: the defending team hunts the carrier twice a second. */
+  game.pressTimer += dt;
+  if (game.pressTimer > 0.5) {
+    game.pressTimer = 0;
+    const carrier = game.ball.owner;
+    if (carrier) STM.triggerPress(game, STM.opponentKey(carrier.team));
+  }
+  STM.stepPress(game, dt);
+  STM.stepPass(game, dt);
+
+  /* Dribble: the ball rides just ahead of its carrier. */
+  const owner = game.ball.owner;
+  if (owner) {
+    game.ball.x = owner.x + Math.cos(owner.facing) * 0.9;
+    game.ball.z = owner.z - Math.sin(owner.facing) * 0.9;
+    game.ball.y = STM.BALL_RADIUS;
+  } else {
+    const res = STM.stepBall(game.ball, dt);
+    if (res === 'goal-home') STM.onGoal(game, 'home');
+    else if (res === 'goal-away') STM.onGoal(game, 'away');
+    else if (res === 'out') STM.onOut(game);
+  }
+  /* Keeper save: a fast ball toward goal that meets the keeper is claimed.
+     A faster ball is harder to claim — the save radius shrinks with speed,
+     so a 26 m/s shot at the corner beats the keeper while a slow roller
+     into his arms does not. */
+  if (!game.ball.owner && STM.ballSpeed(game.ball) > 10) {
+    const defTeam = STM.opponentKey(game.ball.lastTouch || 'home');
+    const keeper = game.players.find(function (p) {
+      return p.team === defTeam && p.isKeeper;
+    });
+    const saveR = Math.max(0.6, 1.4 - STM.ballSpeed(game.ball) * 0.03);
+    if (keeper && Math.hypot(keeper.x - game.ball.x, keeper.z - game.ball.z) < saveR) {
+      STM.takeBall(game, keeper);
+      game.stats.saves++;
+    }
+  }
+  STM.stepLooseBall(game);
+
+  /* Selection + carrier rings follow their players. */
+  if (game.selected && game.ring) {
+    game.ring.position.set(game.selected.x, 0.04, game.selected.z);
+    game.ring.visible = !game.aiControl.home;
+  }
+  if (owner && game.carrierRing) {
+    game.carrierRing.position.set(owner.x, 0.04, owner.z);
+    game.carrierRing.visible = true;
+  } else if (game.carrierRing) {
+    game.carrierRing.visible = false;
+  }
+  /* HUD refresh, throttled: the clock only changes once a second. */
+  game.hudTimer = (game.hudTimer || 0) + dt;
+  if (game.hudTimer > 0.25) {
+    game.hudTimer = 0;
+    STM.updateScoreHud(game);
+    STM.updateShapeHud(game);
+  }
+  if (game.fallback2d) STM.drawFallback2d(game);
+};
+
+STM.render = function render(game) {
+  /* The ball mesh follows the ball every frame, owned or loose. */
+  if (game.ball) {
+    game.ball.mesh.position.set(game.ball.x, game.ball.y, game.ball.z);
+    game.ball.shadowBlob.position.set(game.ball.x, 0.03, game.ball.z);
+    game.ball.ballRing.position.set(game.ball.x, 0.04, game.ball.z);
+  }
+  if (game.renderer) game.renderer.render();
+  game.framesRendered++;
+  if (game.shotMode && game.framesRendered >= 2) window.__shotReady = true;
+};
+
+/* Headless full-match playtest: both teams AI-driven, fixed 60 Hz steps,
+   no rendering. Returns the match summary for the CDP harness. */
+STM.runFullMatch = function runFullMatch(game, seed) {
+  STM.reseed(seed || 7);
+  STM.resetMatch(game, 'home');
+  game.aiControl = { home: true, away: true };
+  let steps = 0;
+  const maxSteps = 60000;
+  while (game.clock.state !== 'fulltime' && steps < maxSteps) {
+    STM.update(game, 1 / 60);
+    steps++;
+  }
+  const bad = game.players.some(function (p) {
+    return !isFinite(p.x) || !isFinite(p.z) || !isFinite(p.stamina);
+  });
+  return {
+    finalState: game.clock.state,
+    steps: steps,
+    simSeconds: steps / 60,
+    score: { home: game.score.home, away: game.score.away },
+    goals: game.goals.map(function (g) { return g.team + '@' + Math.round(g.at) + 's'; }),
+    passes: game.stats.passes,
+    attackingPasses: game.stats.attackingPasses,
+    tackles: game.stats.tackles,
+    shots: game.stats.shots,
+    saves: game.stats.saves,
+    peakShape: Math.round(game.stats.peakShape),
+    badPositions: bad,
+    ballOk: isFinite(game.ball.x) && isFinite(game.ball.z),
+  };
+};
+
+/* Forced goal-flow test: put the ball in front of the goal, let it roll in,
+   and check the goal event fires and play resumes after the celebration. */
+STM.testGoalFlow = function testGoalFlow(game) {
+  STM.reseed(11);
+  STM.resetMatch(game, 'home');
+  game.aiControl = { home: true, away: true };
+  game.state = 'play';
+  game.clock.state = 'play';
+  game.clock.running = true;
+  const ball = game.ball;
+  if (ball.owner) { ball.owner.hasBall = false; ball.owner = null; }
+  ball.x = 46; ball.z = 0.5; ball.y = STM.BALL_RADIUS;
+  /* A real shot: fast, rising slightly, at the far corner, past the keeper.
+     Arc stays low from this range — a high arc from 6 m would clear the bar. */
+  STM.kickBall(ball, 60, 3.3, 26, 0.8);
+  let steps = 0, sawGoal = false, resumed = false;
+  while (steps < 60 * 12) {
+    STM.update(game, 1 / 60);
+    steps++;
+    if (game.score.home > 0) sawGoal = true;
+    if (sawGoal && game.state === 'play' && game.clock.running) { resumed = true; break; }
+  }
+  return { sawGoal: sawGoal, resumed: resumed, score: game.score, steps: steps };
+};
+
+STM.boot = function boot() {
+  const game = STM.createGame();
+  window.__shapeTheMove = {
+    game: game,
+    runFullMatch: function (seed) { return STM.runFullMatch(game, seed); },
+    testGoalFlow: function () { return STM.testGoalFlow(game); },
+    state: function () {
+      return {
+        state: game.clock.state, clock: STM.clockLabel(game.clock),
+        score: game.score, shape: Math.round(game.shape),
+        ball: { x: +game.ball.x.toFixed(2), z: +game.ball.z.toFixed(2), owner: game.ball.owner ? game.ball.owner.id : null },
+      };
+    },
+  };
+  const parsed = STM.parseShot();
+  if (parsed.shot) {
+    STM.applyShot(game, parsed.shot, parsed.seed);
+  } else {
+    STM.resetMatch(game, 'home');
+    STM.showBanner(game, 'KICK OFF', true);
+  }
+  window.addEventListener('resize', function () {
+    if (!game.renderer) return;
+    game.camera.aspect = window.innerWidth / window.innerHeight;
+    game.camera.updateProjectionMatrix();
+    game.renderer.renderer.setSize(window.innerWidth, window.innerHeight, false);
+  });
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!game.shotMode) {
+      STM.update(game, dt);
+      /* Crowd and meshes animate in every state (goal cheers included),
+         but never in frozen shot mode — the frame must stay deterministic. */
+      if (game.crowd) STM.stepCrowd(game.crowd, dt);
+      if (game.camera) STM.syncPlayerMeshes(game.players, game.camera);
+    }
+    STM.render(game);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  return game;
+};
+
+STM.boot();

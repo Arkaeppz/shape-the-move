@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHAPE THE MOVE — 3D Soccer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="pitch3d"></canvas>
+  <div id="hud">
+    <div id="scoreboard">
+      <span class="team home">EMBER</span>
+      <span id="score">0 – 0</span>
+      <span class="team away">HARBOUR</span>
+      <span id="clock">00:00</span>
+      <span id="half">1ST HALF</span>
+    </div>
+    <div id="shapebar">
+      <span id="shapelabel">SHAPE</span>
+      <div id="shapetrack"><div id="shapefill"></div></div>
+      <span id="shapevalue">0</span>
+    </div>
+    <div id="banner"></div>
+    <div id="result" class="hidden">
+      <div id="resulttitle">FULL TIME</div>
+      <div id="resultscore">EMBER 0 – 0 HARBOUR</div>
+      <div id="resultscorers"></div>
+      <div id="resultstats"></div>
+      <div id="resultfoot">Press R to play again</div>
+    </div>
+    <div id="help">WASD / Arrows — move &nbsp;·&nbsp; SPACE / J — pass &nbsp;·&nbsp; K / ENTER — shoot &nbsp;·&nbsp; SHIFT — sprint &nbsp;·&nbsp; Click — pass that way</div>
+    <div id="staminahint">Bars over players: stamina — sprinting and pressing drain it</div>
+  </div>
+  <div id="fallback" class="hidden">
+    <h1>SHAPE THE MOVE</h1>
+    <p>Your browser could not start WebGL, so the 3D pitch cannot render here.
+    The match below is the 2D fallback: same teams, same clock, same rules.</p>
+    <canvas id="pitch2d" width="960" height="540"></canvas>
+    <p>EMBER <span id="score2d">0 – 0</span> HARBOUR · <span id="clock2d">00:00</span></p>
+  </div>
+</div>
+<script src="vendor/three.min.js"></script>
+<script src="src/rng.js"></script>
+<script src="src/pitch.js"></script>
+<script src="src/teams.js"></script>
+<script src="src/ballPhysics.js"></script>
+<script src="src/passing.js"></script>
+<script src="src/pressing.js"></script>
+<script src="src/stamina.js"></script>
+<script src="src/matchClock.js"></script>
+<script src="src/scoreboard.js"></script>
+<script src="src/crowd.js"></script>
+<script src="src/input.js"></script>
+<script src="src/ai.js"></script>
+<script src="src/render3d.js"></script>
+<script src="src/shots.js"></script>
+<script src="src/game.js"></script>
+</body>
+</html>

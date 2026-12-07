@@ -1,0 +1,73 @@
+/* SHAPE THE MOVE — HUD styling. Big, high-contrast, readable when shrunk. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0a1f14; }
+body { font-family: Arial, Helvetica, sans-serif; color: #fff; }
+#app { position: relative; width: 100%; height: 100%; }
+#pitch3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#hud { position: absolute; inset: 0; pointer-events: none; }
+
+#scoreboard {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px;
+  background: rgba(6, 20, 12, 0.85); border: 2px solid #fff;
+  border-radius: 8px; padding: 8px 18px;
+  font-weight: bold; font-size: 26px; line-height: 1.1; letter-spacing: 1px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+#scoreboard .team.home { color: #ff5a4d; }
+#scoreboard .team.away { color: #2fd6c8; }
+#score { font-size: 30px; }
+#clock { font-size: 24px; color: #ffe14d; min-width: 76px; text-align: center; }
+#half { font-size: 14px; color: #cfe8d8; letter-spacing: 2px; }
+
+#shapebar {
+  position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(6, 20, 12, 0.75); border-radius: 6px; padding: 5px 10px;
+  font-size: 13px; font-weight: bold; letter-spacing: 2px;
+}
+#shapetrack { width: 180px; height: 12px; background: #123324; border: 1px solid #4a7a5c; border-radius: 6px; overflow: hidden; }
+#shapefill { height: 100%; width: 0%; background: linear-gradient(90deg, #2fd6c8, #ffe14d); transition: width 0.2s; }
+#shapefill.shaped { background: linear-gradient(90deg, #ffe14d, #ff9a3d); }
+#shapevalue { color: #ffe14d; min-width: 26px; text-align: right; }
+
+#banner {
+  position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%);
+  font-size: 64px; font-weight: bold; letter-spacing: 6px; color: #ffe14d;
+  text-shadow: 0 4px 0 #7a2d00, 0 8px 24px rgba(0, 0, 0, 0.7);
+  opacity: 0; transition: opacity 0.15s; text-align: center; white-space: nowrap;
+}
+#banner.show { opacity: 1; }
+#banner.small { font-size: 44px; }
+
+#result {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  background: rgba(6, 20, 12, 0.92); border: 3px solid #ffe14d; border-radius: 12px;
+  padding: 26px 40px; text-align: center; min-width: 520px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.7);
+}
+#resulttitle { font-size: 40px; font-weight: bold; letter-spacing: 6px; color: #ffe14d; }
+#resultscore { font-size: 34px; font-weight: bold; margin: 12px 0 6px; }
+#resultscorers { font-size: 16px; color: #cfe8d8; line-height: 1.7; min-height: 24px; }
+#resultstats { font-size: 15px; color: #9fd6b2; line-height: 1.7; margin-top: 8px; }
+#resultfoot { font-size: 13px; color: #7fae8f; margin-top: 14px; letter-spacing: 1px; }
+
+#help {
+  position: absolute; bottom: 12px; left: 14px;
+  background: rgba(6, 20, 12, 0.75); border-radius: 6px; padding: 6px 12px;
+  font-size: 14px; color: #d8efe0; letter-spacing: 0.5px;
+}
+#staminahint {
+  position: absolute; bottom: 12px; right: 14px;
+  background: rgba(6, 20, 12, 0.75); border-radius: 6px; padding: 6px 12px;
+  font-size: 13px; color: #ffe14d;
+}
+.hidden { display: none !important; }
+
+#fallback {
+  position: absolute; inset: 0; background: #0a2e18; text-align: center;
+  padding: 30px; overflow: auto;
+}
+#fallback h1 { font-size: 34px; letter-spacing: 4px; color: #ffe14d; margin-bottom: 10px; }
+#fallback p { font-size: 16px; margin: 10px 0; }
+#pitch2d { border: 3px solid #fff; border-radius: 6px; background: #1d7a3a; max-width: 96%; }
