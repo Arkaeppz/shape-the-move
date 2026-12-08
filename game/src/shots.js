@@ -64,8 +64,8 @@ STM.applyShot = function applyShot(game, mode, seed) {
     const receiver = game.players[4];  /* home FW — the one-more-pass option */
     carrier.x = 32; carrier.z = -6; carrier.facing = 0;
     receiver.x = 38; receiver.z = 6; receiver.facing = 0;
-    game.players[3].x = 17; game.players[3].z = -11;   /* home MF */
-    game.players[2].x = 9; game.players[2].z = 3;      /* home DF */
+    game.players[3].x = 20; game.players[3].z = -13;   /* home MF */
+    game.players[2].x = 13; game.players[2].z = 6;     /* home DF */
     game.players[1].x = -12; game.players[1].z = -9;   /* home DF */
     game.players[0].x = -45; game.players[0].z = 0;   /* home GK */
     const press1 = game.players[10];   /* away FW, tight on his back */
@@ -113,14 +113,29 @@ STM.applyShot = function applyShot(game, mode, seed) {
       { team: 'home', scorerName: 'Ember #7', at: 141 },
     ], 150, 2);
     const carrier = game.players[3];   /* home MF, on the ball */
-    game.players[5].x = 20; game.players[5].z = -8;
-    game.players[4].x = 8; game.players[4].z = 12;
-    game.players[10].x = 12; game.players[10].z = 6;
-    game.players[9].x = -4; game.players[9].z = -14;
+    /* A match in full flow, spread over BOTH halves so no part of the
+       frame is empty turf: Ember building through the middle, runners
+       ahead on both wings, Harbour's press on the carrier and their
+       outlet wide on the far side, both back lines set. */
+    carrier.x = 2; carrier.z = -3; carrier.facing = 0;
+    game.players[5].x = 19; game.players[5].z = -11;   /* home FW, near run */
+    game.players[4].x = 13; game.players[4].z = 10;    /* home FW, far run */
+    game.players[2].x = -13; game.players[2].z = -7;   /* home DF */
+    game.players[1].x = -19; game.players[1].z = 7;    /* home DF */
+    game.players[0].x = -41; game.players[0].z = 0;    /* home GK */
+    const pressW = game.players[10];                   /* away FW, pressing */
+    pressW.x = 6; pressW.z = 3; pressW.pressTarget = carrier;
+    game.players[9].x = -8; game.players[9].z = 14;    /* away MF, the outlet */
+    game.players[8].x = 25; game.players[8].z = 9;     /* away DF */
+    game.players[7].x = 29; game.players[7].z = -5;    /* away DF */
+    game.players[6].x = 40; game.players[6].z = 0;     /* away GK */
     STM.takeBall(game, carrier);
     game.selected = carrier;
     game.shape = 2;
     game.movePasses = 2;
+    game.chainScript = [
+      { x: -16, z: 5 }, { x: -7, z: -1 }, { x: 2, z: -3 },
+    ];
     game.stats.passes = 31;
     game.stats.attackingPasses = 19;
     game.stats.peakShape = 4;
