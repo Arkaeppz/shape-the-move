@@ -23,12 +23,17 @@ STM.applyShot = function applyShot(game, mode, seed) {
   game.aiControl = { home: false, away: false };
   const ball = game.ball;
   let focusX = 0, focusZ = 0;
+  let frame = null;   /* [px, py, pz, tx, ty, tz] for STM.frameShot */
+  game.chainScript = null;
   if (mode === 'cover') {
-    /* THE COVER — the dilemma moment, frozen. The carrier (Ember #6) is at
-       Shape 4 with 18% stamina and the press on him: shoot now and the
-       keeper is favoured; one more pass buys the full bend with a spent
-       carrier. The law banner rides over the frame, the dilemma card and
-       the stats strip carry the arithmetic. */
+    /* THE COVER — the dilemma moment, frozen, staged in the final third
+       and framed close: the carrier (Ember #6) is on the penalty-box
+       edge at Shape 4 with 18% stamina, the wall and the keeper in front
+       of him, the press on his back, and the move that built the Shape
+       drawn on the turf behind him as the amber chain, pips 1–4. Shoot
+       now and the keeper is favoured; one more pass buys the full bend
+       with a spent carrier. The law banner rides over the frame, the
+       dilemma card and the stats strip carry the arithmetic. */
     STM.resetMatch(game, 'home');
     game.clock.seconds = 104;
     game.clock.half = 1;
@@ -42,25 +47,33 @@ STM.applyShot = function applyShot(game, mode, seed) {
     ];
     const carrier = game.players[5];   /* home FW — the decision maker */
     const receiver = game.players[4];  /* home FW — the one-more-pass option */
-    carrier.x = 26; carrier.z = -6; carrier.facing = 0;
-    receiver.x = 38; receiver.z = 6; receiver.facing = 0;
-    game.players[3].x = 14; game.players[3].z = -16;   /* home MF */
-    game.players[2].x = -6; game.players[2].z = 18;    /* home DF */
-    game.players[1].x = -20; game.players[1].z = -14;  /* home DF */
+    carrier.x = 36; carrier.z = -7; carrier.facing = 0;
+    receiver.x = 43; receiver.z = 7; receiver.facing = 0;
+    game.players[3].x = 19; game.players[3].z = -13;   /* home MF */
+    game.players[2].x = 10; game.players[2].z = 4;     /* home DF */
+    game.players[1].x = -14; game.players[1].z = -10;  /* home DF */
     game.players[0].x = -51; game.players[0].z = 0;    /* home GK */
-    const press1 = game.players[10];   /* away FW, already on the carrier */
-    const press2 = game.players[9];    /* away MF, closing from behind */
-    press1.x = 22.5; press1.z = -2.5; press1.pressTarget = carrier;
-    press2.x = 20; press2.z = -10; press2.pressTarget = carrier;
-    game.players[7].x = 44; game.players[7].z = -2.5;  /* the wall */
-    game.players[8].x = 44; game.players[8].z = 2.5;
-    game.players[6].x = 51; game.players[6].z = 0;     /* away GK */
+    const press1 = game.players[10];   /* away FW, tight on his back */
+    const press2 = game.players[9];    /* away MF, closing the lane */
+    press1.x = 34.0; press1.z = -4.6; press1.pressTarget = carrier;
+    press2.x = 30.5; press2.z = -11.5; press2.pressTarget = carrier;
+    game.players[7].x = 44.5; game.players[7].z = -4.5;  /* the wall */
+    game.players[8].x = 44.5; game.players[8].z = -9.5;
+    game.players[6].x = 51; game.players[6].z = -2;     /* away GK */
     carrier.stamina = 18;
     receiver.stamina = 82;
     STM.takeBall(game, carrier);
     game.selected = carrier;
     game.shape = 4;
     game.movePasses = 4;
+    /* The move that built Shape 4, drawn into the scene: origin + the
+       four reception points, the last of them the carrier's own feet.
+       The chain is staged compact in the middle and final thirds so the
+       whole story — 1, 2, 3, 4 — fits inside the cover frame. */
+    game.chainScript = [
+      { x: 6, z: 10 }, { x: 14, z: -2 }, { x: 21, z: -11 },
+      { x: 28, z: -1 }, { x: 36, z: -7 },
+    ];
     game.stats.passes = 17;
     game.stats.attackingPasses = 11;
     game.stats.peakShape = 4;
@@ -68,7 +81,9 @@ STM.applyShot = function applyShot(game, mode, seed) {
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
-    focusX = 20; focusZ = -3;
+    /* Low and close from the south-west: carrier, press, wall, keeper
+       and goal in one frame, the whole chain arriving from the left. */
+    frame = [15.5, 10.5, 21, 38.5, 0.5, -4.5];
   } else if (mode === 'bend') {
     /* The bend travelling: a Shape-5 shot, struck for real by shapeShot(),
        frozen mid-flight as it curls around the wall toward the far corner.
@@ -97,12 +112,18 @@ STM.applyShot = function applyShot(game, mode, seed) {
     STM.takeBall(game, shooter);
     game.shape = 5;
     game.movePasses = 5;
+    /* The full chain behind the shot: origin + five receptions, the
+       last of them the shooter's own feet. */
+    game.chainScript = [
+      { x: -12, z: -14 }, { x: -2, z: 4 }, { x: 8, z: -6 },
+      { x: 18, z: 12 }, { x: 25, z: 2 }, { x: 30, z: 10 },
+    ];
     STM.shapeShot(game, shooter);
     for (let i = 0; i < 22; i++) STM.stepBall(ball, 1 / 60);
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
-    focusX = 30; focusZ = 4;
+    frame = [21, 7.5, 21.5, 41.5, 1.2, 3];
   } else if (mode === 'spent') {
     /* The stamina cost: a carrier at 12% tried to shoot and the game
        refused — the reason flashes, the ball goes sideways as a pass
@@ -135,6 +156,12 @@ STM.applyShot = function applyShot(game, mode, seed) {
     game.selected = carrier;
     game.shape = 4;
     game.movePasses = 6;
+    /* A long move's chain: origin + six receptions behind the spent
+       carrier — the ×2 tax made visible as distance covered. */
+    game.chainScript = [
+      { x: -26, z: -10 }, { x: -16, z: 6 }, { x: -7, z: -4 },
+      { x: 2, z: 9 }, { x: 9, z: -2 }, { x: 14, z: 8 }, { x: 18, z: 4 },
+    ];
     game.stats.passes = 29;
     game.stats.attackingPasses = 17;
     game.stats.peakShape = 5;
@@ -143,7 +170,7 @@ STM.applyShot = function applyShot(game, mode, seed) {
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
-    focusX = 18; focusZ = 2;
+    frame = [3.5, 7.5, 17.5, 21.5, 0.6, 1];
   } else if (mode === 'end') {
     /* Full time: the result screen over the pitch, clock at the end. */
     STM.resetMatch(game, 'home');
@@ -176,5 +203,12 @@ STM.applyShot = function applyShot(game, mode, seed) {
   ball.mesh.position.set(ball.x, ball.y, ball.z);
   ball.shadowBlob.position.set(ball.x, 0.03, ball.z);
   STM.stepCrowd(game.crowd, 0);
-  STM.fitCamera(game.renderer.camera, focusX, focusZ);
+  if (frame) {
+    STM.frameShot(game.renderer.camera,
+      frame[0], frame[1], frame[2], frame[3], frame[4], frame[5]);
+    /* Re-sync so the stamina bars face the framed camera, not the old one. */
+    STM.syncPlayerMeshes(game.players, game.renderer.camera);
+  } else {
+    STM.fitCamera(game.renderer.camera, focusX, focusZ);
+  }
 };

@@ -55,15 +55,18 @@ STM.makePlayerBody = function makePlayerBody(team, isKeeper) {
 
 STM.makeStaminaBar = function makeStaminaBar() {
   const bar = new THREE.Group();
+  /* Both planes opaque, the fill a step in front with depth writing on:
+     a transparent backing would blend 80% black over the fill and the
+     bar would read as a solid black plank at close camera range. */
   const bg = new THREE.Mesh(
     new THREE.PlaneGeometry(2.6, 0.34),
-    new THREE.MeshBasicMaterial({ color: 0x0a0a0a, transparent: true, opacity: 0.8, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0x0a0a0a })
   );
   const fill = new THREE.Mesh(
     new THREE.PlaneGeometry(2.5, 0.24),
-    new THREE.MeshBasicMaterial({ color: 0x37d67a, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0x37d67a })
   );
-  fill.position.z = 0.01;
+  fill.position.z = 0.03;
   bar.add(bg);
   bar.add(fill);
   bar.userData.fill = fill;
@@ -150,13 +153,19 @@ STM.formationReset = function formationReset(players, attackDirHome) {
 };
 
 STM.syncPlayerMeshes = function syncPlayerMeshes(players, camera) {
+  const up = new THREE.Vector3(0, 1, 0);
   players.forEach(function (p) {
     p.mesh.position.set(p.x, 0, p.z);
     /* Forward is (cos facing, -sin facing); rotation.y = facing puts the
        nose cone exactly on that vector. */
     p.mesh.rotation.y = p.facing;
-    /* Stamina bar always faces the camera and shows the current level. */
-    p.bar.quaternion.copy(camera.quaternion);
+    /* Stamina bar always faces the camera and shows the current level.
+       The bar is a child of the rotated body, so the camera quaternion
+       must be counter-rotated by the body's facing first — otherwise at
+       low camera angles the fill plane hides behind the backing plane
+       and the bar renders as a solid black plank. */
+    const inv = new THREE.Quaternion().setFromAxisAngle(up, -p.facing);
+    p.bar.quaternion.copy(inv).multiply(camera.quaternion);
     const f = p.bar.userData.fill;
     const frac = Math.max(0, Math.min(1, p.stamina / 100));
     f.scale.x = Math.max(0.001, frac);

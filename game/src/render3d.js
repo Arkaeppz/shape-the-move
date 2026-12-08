@@ -58,6 +58,15 @@ STM.fitCamera = function fitCamera(camera, focusX, focusZ) {
   camera.lookAt(focusX * 0.4, 0, -3);
 };
 
+/* The shot camera: low and close, framed on a staged moment instead of
+   the whole pitch — used by the ?shot= cover/bend/spent frames so the
+   decision (carrier, wall, keeper, press) fills the frame. Position and
+   target are plain world coordinates. */
+STM.frameShot = function frameShot(camera, px, py, pz, tx, ty, tz) {
+  camera.position.set(px, py, pz);
+  camera.lookAt(tx, ty, tz);
+};
+
 /* The 2D fallback: same teams, clock and score on a canvas, for browsers
    without WebGL. It reuses the match state, so the game still ends. */
 STM.drawFallback2d = function drawFallback2d(game) {
