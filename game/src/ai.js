@@ -182,6 +182,7 @@ STM.shapeShot = function shapeShot(game, shooter) {
     arc, curve, flight * 0.95);
   game.ball.lastTouch = shooter.team;
   shooter.hasBall = false;
+  shooter.kickT = 0.42;   /* the boot swings: the kick pose in teams.js */
   game.stats.shots++;
   game.lastShot = {
     team: shooter.team, at: game.clock.seconds,

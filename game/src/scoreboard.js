@@ -11,6 +11,7 @@ STM.createScoreboard = function createScoreboard() {
     shapeValue: document.getElementById('shapevalue'),
     shapePips: document.getElementById('shapepips'),
     lawEl: document.getElementById('lawstats'),
+    pitchEl: document.getElementById('pitchdims'),
     flashEl: document.getElementById('flash'),
     dilemmaEl: document.getElementById('dilemma'),
     bannerEl: document.getElementById('banner'),
@@ -74,6 +75,30 @@ STM.updateLawHud = function updateLawHud(game) {
     ' · KEEPER SAVES ' + savePct + '% AT THIS SHAPE';
 };
 
+/* The pitch strip: the headline law's arithmetic, always on screen —
+   the size the pitch is NOW, the size the next goal steals it to, and
+   the one thing that never shrinks: the 7.32 m goals. This strip is
+   the second footer of every frame, under the Shape strip. */
+STM.updatePitchHud = function updatePitchHud(game) {
+  const sb = game.scoreboard;
+  if (!sb.pitchEl) return;
+  const L = STM.PITCH.length, W = STM.PITCH.width;
+  const total = game.score.home + game.score.away;
+  if (total === 0) {
+    sb.pitchEl.textContent =
+      'PITCH 105 × 68 M · FIRST GOAL SHRINKS IT TO 99 × 64 · GOALS STAY 7.32 M';
+  } else if (L === STM.MIN_LENGTH && W === STM.MIN_WIDTH) {
+    sb.pitchEl.textContent =
+      'PITCH NOW 75 × 48 M · SHRUNK ' + Math.min(5, total) + ' TIMES FROM 105 × 68' +
+      ' · IT CAN SHRINK NO MORE · GOALS STILL 7.32 M';
+  } else {
+    const next = STM.dimsForGoals(total + 1);
+    sb.pitchEl.textContent =
+      'PITCH NOW ' + L + ' × ' + W + ' M · SHRUNK FROM 105 × 68' +
+      ' · NEXT GOAL: ' + next.length + ' × ' + next.width + ' · GOALS STAY 7.32 M';
+  }
+};
+
 /* A one-line reason flash (e.g. why a shot was refused). Stays up in
    frozen shot mode; in live play it fades like a banner. */
 STM.flashReason = function flashReason(game, text) {
@@ -89,21 +114,24 @@ STM.flashReason = function flashReason(game, text) {
   }, 2400);
 };
 
-/* The dilemma card: the frozen decision the cover is built around. Both
-   options are costed from the live numbers, and the losing option is
-   named — shoot now, and the keeper is favoured; pass once more, and
-   the carrier is spent with the press already on him. */
+/* The dilemma card: the frozen decision the cover is built around.
+   Ember lead 2-1 on a pitch that has already shrunk three times, and the
+   next goal — either way — steals more of it. Every option is costed
+   from the live numbers, and the losing option is named: drifting
+   between hunting and holding, on a pitch this small, is how the
+   lead dies. */
 STM.showDilemma = function showDilemma(game) {
   const sb = game.scoreboard;
   if (!sb.dilemmaEl) return;
-  const carrier = game.ball.owner;
-  const stam = carrier ? Math.round(carrier.stamina) : 0;
-  const saveNow = Math.round(STM.keeperSaveOdds(game.shape) * 100);
-  const saveNext = Math.round(STM.keeperSaveOdds(Math.min(STM.SHAPE_MAX, game.shape + 1)) * 100);
+  const L = STM.PITCH.length, W = STM.PITCH.width;
+  const total = game.score.home + game.score.away;
+  const next = STM.dimsForGoals(total + 1);
+  const left = Math.max(0, 240 - game.clock.seconds);
   sb.dilemmaEl.innerHTML =
-    '<div class="dilemma-title">THE DECISION — SHAPE ' + game.shape + ', STAMINA ' + stam + '%</div>' +
-    '<div class="dilemma-opt"><b>SHOOT NOW</b> — nearly straight: the keeper saves ' + saveNow + '% of these. <span class="loser">← THE LOSER</span></div>' +
-    '<div class="dilemma-opt"><b>ONE MORE PASS</b> — Shape ' + Math.min(STM.SHAPE_MAX, game.shape + 1) + ', keeper down to ' + saveNext + '% — but the carrier is spent and the press is on him.</div>';
+    '<div class="dilemma-title">THE DECISION — EMBER 2–1 UP · PITCH ' + L + ' × ' + W + ' · ' + left + ' SECONDS LEFT</div>' +
+    '<div class="dilemma-opt"><b>HUNT THE THIRD</b> — one more goal shrinks it to ' + next.length + ' × ' + next.width + ': their long balls die in the small pitch, and the 7.32 m goals loom larger.</div>' +
+    '<div class="dilemma-opt"><b>PARK THE BUS</b> — defend the 2–1: but on ' + L + ' × ' + W + ' every clearance comes straight back. There is nowhere left to hide.</div>' +
+    '<div class="dilemma-opt"><b>DRIFT BETWEEN THE TWO</b> — neither hunt nor hold. <span class="loser">← THE LOSER</span></div>';
   sb.dilemmaEl.classList.remove('hidden');
 };
 
@@ -140,13 +168,16 @@ STM.showResult = function showResult(game) {
     return STM.clockMinute({ seconds: g.at }) + "' " + g.scorerName + ' (' + STM.TEAMS[g.team].name + ')';
   });
   sb.resultScorers.textContent = lines.length ? 'Goals: ' + lines.join('  ·  ') : 'No goals — a goalless draw.';
+  const totalGoals = game.score.home + game.score.away;
   sb.resultStats.textContent =
     'Passes completed ' + game.stats.passes +
     '  ·  Attacking passes ' + game.stats.attackingPasses +
     '  ·  Tackles ' + game.stats.tackles +
     '  ·  Shots ' + game.stats.shots +
     '  ·  Saves ' + game.stats.saves +
-    '  ·  Peak Shape ' + Math.round(game.stats.peakShape) + ' / ' + STM.SHAPE_MAX;
+    '  ·  Peak Shape ' + Math.round(game.stats.peakShape) + ' / ' + STM.SHAPE_MAX +
+    '  ·  Final pitch ' + STM.PITCH.length + ' × ' + STM.PITCH.width + ' m' +
+    ' (shrunk ' + Math.min(5, totalGoals) + ' of 5 times from 105 × 68)';
   sb.resultEl.classList.remove('hidden');
 };
 

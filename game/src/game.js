@@ -1,4 +1,4 @@
-/* game.js — SHAPE THE MOVE: the match state machine, the main loop, the
+/* game.js — THE PITCH SHRINKS: the match state machine, the main loop, the
    human control wiring and the headless full-match autotest.
    States: kickoff -> play -> goal -> kickoff ... halftime -> kickoff ...
    fulltime (result screen). The clock runs only while the ball is live. */
@@ -22,6 +22,7 @@ STM.createGame = function createGame() {
     clock: STM.createClock(),
     score: { home: 0, away: 0 },
     goals: [],
+    pitchHistory: [[STM.FULL_LENGTH, STM.FULL_WIDTH]],
     stats: { passes: 0, attackingPasses: 0, tackles: 0, shots: 0, saves: 0, peakShape: 0 },
     shape: 0,
     movePasses: 0,
@@ -68,6 +69,11 @@ STM.createGame = function createGame() {
 STM.resetMatch = function resetMatch(game, kickoffTeam) {
   game.score = { home: 0, away: 0 };
   game.goals = [];
+  /* A new match starts on the full-size pitch: no ghosts, no theft yet.
+     The pitch must be restored BEFORE the formation reset below, which
+     scales its slots by the current size. */
+  game.pitchHistory = [[STM.FULL_LENGTH, STM.FULL_WIDTH]];
+  if (game.scene) STM.syncPitchToScore(game);
   game.stats = { passes: 0, attackingPasses: 0, tackles: 0, shots: 0, saves: 0, peakShape: 0 };
   game.shape = 0;
   game.movePasses = 0;
@@ -101,6 +107,7 @@ STM.resetMatch = function resetMatch(game, kickoffTeam) {
   STM.updateScoreHud(game);
   STM.updateShapeHud(game);
   STM.updateLawHud(game);
+  STM.updatePitchHud(game);
   STM.hideDilemma(game);
   if (game.fallback2d) STM.drawFallback2d(game);
 };
@@ -138,7 +145,17 @@ STM.onGoal = function onGoal(game, scoringTeam) {
   const scorerName = scoringTeam === 'home' ? 'Ember #9' : 'Harbour #10';
   game.goals.push({ team: scoringTeam, scorerName: scorerName, at: game.clock.seconds });
   STM.crowdReactToGoal(game.crowd, scoringTeam);
-  STM.showBanner(game, 'GOAL!', false);
+  /* THE LAW LANDS: the goal steals space. The lines move in, the old
+     boundary stays behind as a ghost, and the banner announces the
+     true new size — the arithmetic is the celebration. */
+  const dims = STM.syncPitchToScore(game);
+  const total = game.score.home + game.score.away;
+  if (total <= 5) {
+    STM.showBanner(game, 'GOAL! THE PITCH SHRINKS TO ' + dims.length + ' × ' + dims.width, false);
+  } else {
+    STM.showBanner(game, 'GOAL! THE PITCH CAN SHRINK NO MORE', false);
+  }
+  STM.updatePitchHud(game);
   STM.updateScoreHud(game);
   game.state = 'goal';
   game.stateT = 0;
@@ -354,6 +371,7 @@ STM.update = function update(game, dt) {
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
+    STM.updatePitchHud(game);
   }
   if (game.fallback2d) STM.drawFallback2d(game);
 };
@@ -570,8 +588,72 @@ STM.runLawTests = function runLawTests(game) {
     };
   })();
 
+  /* 5 — THE PITCH SHRINKS, the arithmetic: 105x68 at kickoff, -6 m of
+     length and -4 m of width per goal, floored at 75x48 after five.
+     Applied live through onGoal: after every goal the live dims, the
+     goal lines and the kickoff formation must all sit on the new size. */
+  (function () {
+    const table = [0, 1, 3, 5, 7].map(function (g) {
+      const d = STM.dimsForGoals(g);
+      return d.length + 'x' + d.width;
+    });
+    freshPlay(31);
+    const seq = [];
+    let boundsOk = true;
+    for (let i = 0; i < 6; i++) {
+      STM.onGoal(game, i % 2 === 0 ? 'home' : 'away');
+      seq.push(STM.PITCH.length + 'x' + STM.PITCH.width);
+      STM.kickoffReset(game, 'home');
+      game.players.forEach(function (p) {
+        if (Math.abs(p.x) > STM.HALF_L + 0.01 || Math.abs(p.z) > STM.HALF_W + 0.01) boundsOk = false;
+      });
+      if (Math.abs(game.ball.x) > STM.HALF_L || Math.abs(game.ball.z) > STM.HALF_W) boundsOk = false;
+    }
+    const eastLine = STM._goalEast
+      ? STM._goalEast.position.x + STM.FULL_LENGTH / 2 : null;
+    out.shrinkTable = {
+      table: table, afterEachGoal: seq, eastGoalLine: eastLine, boundsOk: boundsOk,
+      pass: table.join(',') === '105x68,99x64,87x56,75x48,75x48' &&
+        seq.join(',') === '99x64,93x60,87x56,81x52,75x48,75x48' &&
+        boundsOk && eastLine !== null && Math.abs(eastLine - STM.HALF_L) < 0.01,
+    };
+  })();
+
+  /* 6 — the smallest pitch still plays: after five goals (75 x 48) a
+     shot from the new box edge crosses the NEW goal line and the goal
+     event fires — the shrink never breaks the game it is stealing. */
+  (function () {
+    freshPlay(32);
+    for (let i = 0; i < 5; i++) {
+      STM.onGoal(game, 'home');
+      STM.kickoffReset(game, 'home');
+    }
+    game.state = 'play';
+    game.clock.state = 'play';
+    game.clock.running = true;
+    const ball = game.ball;
+    if (ball.owner) { ball.owner.hasBall = false; ball.owner = null; }
+    ball.x = STM.HALF_L - 6; ball.z = 0.5; ball.y = STM.BALL_RADIUS;
+    const keeper = game.players[6];
+    keeper.x = STM.HALF_L - 1.5; keeper.z = -5.5;
+    const before = game.score.home;
+    STM.kickBall(ball, STM.HALF_L + 2, 3.3, 26, 0.8);
+    let steps = 0, sawGoal = false;
+    while (steps < 60 * 6) {
+      STM.update(game, dt);
+      steps++;
+      if (game.score.home > before) { sawGoal = true; break; }
+    }
+    out.shrinkGoalFlow = {
+      pitch: STM.PITCH.length + 'x' + STM.PITCH.width,
+      sawGoal: sawGoal, steps: steps,
+      pass: sawGoal && STM.PITCH.length === 75 && STM.PITCH.width === 48,
+    };
+  })();
+
   out.allPass = !!(out.shapeIncrements.pass && out.carrierTax.pass &&
-    out.noShot.pass && out.keeperRates.pass);
+    out.noShot.pass && out.keeperRates.pass &&
+    out.shrinkTable.pass && out.shrinkGoalFlow.pass);
   return out;
 };
 
@@ -585,6 +667,8 @@ STM.boot = function boot() {
       return {
         state: game.clock.state, clock: STM.clockLabel(game.clock),
         score: game.score, shape: game.shape, movePasses: game.movePasses,
+        pitch: { length: STM.PITCH.length, width: STM.PITCH.width },
+        pitchHistory: game.pitchHistory,
         carrierStamina: game.ball.owner ? Math.round(game.ball.owner.stamina) : null,
         lastFlash: game.lastFlash,
         ball: { x: +game.ball.x.toFixed(2), z: +game.ball.z.toFixed(2), owner: game.ball.owner ? game.ball.owner.id : null },

@@ -1,12 +1,14 @@
 /* shots.js — the ?shot= modes with fixed seeds for deterministic screenshots.
    Every shot shows the full checklist: pitch, both goals, both teams, ball,
-   scoreboard and clock — plus the law layer: the banner (EVERY PASS BENDS
-   THE NEXT SHOT), the Shape pips and the footer stats strip. The cover is
-   the dilemma moment itself, frozen mid-decision. The simulation is frozen
-   in shot mode so the frame the CDP route captures is the same every run. */
+   scoreboard and clock — plus the law layer: the banner (EVERY GOAL
+   SHRINKS THE PITCH), the ghost lines of the sizes already stolen, the
+   pitch strip with the live arithmetic and the footer stats strip. The
+   cover is the dilemma moment itself, frozen just after the third goal
+   on the 87 x 56 the match now lives on. The simulation is frozen in
+   shot mode so the frame the CDP route captures is the same every run. */
 window.STM = window.STM || {};
 
-STM.SHOT_SEEDS = { cover: 7, bend: 7, spent: 7, end: 7 };
+STM.SHOT_SEEDS = { cover: 7, wide: 7, crowded: 7, end: 7 };
 
 STM.parseShot = function parseShot() {
   const q = new URLSearchParams(window.location.search);
@@ -15,6 +17,23 @@ STM.parseShot = function parseShot() {
     seed: parseInt(q.get('seed') || '7', 10) || 7,
     autotest: q.get('autotest') === '1',
   };
+};
+
+/* Stage a match state on the pitch the score has shrunk it to: set the
+   score and the goal list, sync the pitch (lines, ghosts, goals), then
+   re-form the teams on the CURRENT size so nobody stands on stolen
+   ground. The mode branches then move the actors into their moment. */
+STM.stageScore = function stageScore(game, home, away, goals, seconds, half) {
+  STM.resetMatch(game, 'home');
+  game.score.home = home;
+  game.score.away = away;
+  game.goals = goals;
+  game.clock.seconds = seconds;
+  game.clock.half = half;
+  game.clock.state = 'play';
+  game.clock.running = false;
+  STM.syncPitchToScore(game);
+  STM.formationReset(game.players, game.attackDirHome);
 };
 
 STM.applyShot = function applyShot(game, mode, seed) {
@@ -26,165 +45,148 @@ STM.applyShot = function applyShot(game, mode, seed) {
   let frame = null;   /* [px, py, pz, tx, ty, tz] for STM.frameShot */
   game.chainScript = null;
   if (mode === 'cover') {
-    /* THE COVER — the dilemma moment, frozen, staged in the final third
-       and framed close: the carrier (Ember #6) is on the penalty-box
-       edge at Shape 4 with 18% stamina, the wall and the keeper in front
-       of him, the press on his back, and the move that built the Shape
-       drawn on the turf behind him as the amber chain, pips 1–4. Shoot
-       now and the keeper is favoured; one more pass buys the full bend
-       with a spent carrier. The law banner rides over the frame, the
-       dilemma card and the stats strip carry the arithmetic. */
-    STM.resetMatch(game, 'home');
-    game.clock.seconds = 104;
-    game.clock.half = 1;
-    game.clock.state = 'play';
-    game.clock.running = false;
-    game.score.home = 1;
-    game.score.away = 1;
-    game.goals = [
+    /* THE COVER — frozen just after the third goal. Ember lead 2-1,
+       the pitch has shrunk three times (105x68 -> 99x64 -> 93x60 ->
+       87x56, the ghost boundaries on the turf behind the glowing live
+       lines), and the
+       carrier is on the new box edge at Shape 4 with the wall, the
+       keeper and the press all in frame. The dilemma is the shrink
+       itself: hunt the third and steal more space, park the bus on a
+       pitch with nowhere to hide, or drift — the loser. The amber
+       chain of the move that built the Shape runs into his feet, and
+       the projected bend dots curl toward the far corner. */
+    STM.stageScore(game, 2, 1, [
       { team: 'home', scorerName: 'Ember #9', at: 41 },
       { team: 'away', scorerName: 'Harbour #10', at: 88 },
-    ];
+      { team: 'home', scorerName: 'Ember #7', at: 141 },
+    ], 150, 2);
     const carrier = game.players[5];   /* home FW — the decision maker */
     const receiver = game.players[4];  /* home FW — the one-more-pass option */
-    carrier.x = 36; carrier.z = -7; carrier.facing = 0;
-    receiver.x = 43; receiver.z = 7; receiver.facing = 0;
-    game.players[3].x = 19; game.players[3].z = -13;   /* home MF */
-    game.players[2].x = 10; game.players[2].z = 4;     /* home DF */
-    game.players[1].x = -14; game.players[1].z = -10;  /* home DF */
-    game.players[0].x = -51; game.players[0].z = 0;    /* home GK */
+    carrier.x = 32; carrier.z = -6; carrier.facing = 0;
+    receiver.x = 38; receiver.z = 6; receiver.facing = 0;
+    game.players[3].x = 17; game.players[3].z = -11;   /* home MF */
+    game.players[2].x = 9; game.players[2].z = 3;      /* home DF */
+    game.players[1].x = -12; game.players[1].z = -9;   /* home DF */
+    game.players[0].x = -45; game.players[0].z = 0;   /* home GK */
     const press1 = game.players[10];   /* away FW, tight on his back */
     const press2 = game.players[9];    /* away MF, closing the lane */
-    press1.x = 34.0; press1.z = -4.6; press1.pressTarget = carrier;
-    press2.x = 30.5; press2.z = -11.5; press2.pressTarget = carrier;
-    game.players[7].x = 44.5; game.players[7].z = -4.5;  /* the wall */
-    game.players[8].x = 44.5; game.players[8].z = -9.5;
-    game.players[6].x = 51; game.players[6].z = -2;     /* away GK */
+    press1.x = 30; press1.z = -3.8; press1.pressTarget = carrier;
+    press2.x = 26.5; press2.z = -10; press2.pressTarget = carrier;
+    game.players[7].x = 39.5; game.players[7].z = -3.5;  /* the wall */
+    game.players[8].x = 39.5; game.players[8].z = -8;
+    game.players[6].x = 45; game.players[6].z = -2;     /* away GK */
     carrier.stamina = 18;
     receiver.stamina = 82;
     STM.takeBall(game, carrier);
     game.selected = carrier;
     game.shape = 4;
     game.movePasses = 4;
-    /* The move that built Shape 4, drawn into the scene: origin + the
-       four reception points, the last of them the carrier's own feet.
-       The chain is staged compact in the middle and final thirds so the
-       whole story — 1, 2, 3, 4 — fits inside the cover frame. */
+    /* The move that built Shape 4, drawn into the scene on the shrunken
+       pitch: origin + the four reception points, the last of them the
+       carrier's own feet. */
     game.chainScript = [
-      { x: 6, z: 10 }, { x: 14, z: -2 }, { x: 21, z: -11 },
-      { x: 28, z: -1 }, { x: 36, z: -7 },
+      { x: 5, z: 9 }, { x: 12, z: -2 }, { x: 19, z: -10 },
+      { x: 25, z: -1 }, { x: 32, z: -6 },
     ];
-    game.stats.passes = 17;
-    game.stats.attackingPasses = 11;
+    game.stats.passes = 31;
+    game.stats.attackingPasses = 19;
     game.stats.peakShape = 4;
     STM.showDilemma(game);
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
+    STM.updatePitchHud(game);
     /* Low and close from the south-west: carrier, press, wall, keeper
-       and goal in one frame, the whole chain arriving from the left. */
-    frame = [15.5, 10.5, 21, 38.5, 0.5, -4.5];
-  } else if (mode === 'bend') {
-    /* The bend travelling: a Shape-5 shot, struck for real by shapeShot(),
-       frozen mid-flight as it curls around the wall toward the far corner.
-       The ball started outside the wall line — the curve is the law made
-       visible. */
-    STM.resetMatch(game, 'home');
-    game.clock.seconds = 131;
-    game.clock.half = 1;
-    game.clock.state = 'play';
-    game.clock.running = false;
-    game.score.home = 1;
-    game.goals = [{ team: 'home', scorerName: 'Ember #9', at: 64 }];
-    const shooter = game.players[4];   /* home FW */
-    shooter.x = 30; shooter.z = 10; shooter.facing = -0.25;
-    shooter.stamina = 64;
-    game.players[5].x = 24; game.players[5].z = -12;
-    game.players[3].x = 8; game.players[3].z = 16;
-    game.players[7].x = 42; game.players[7].z = 3.5;   /* the wall */
-    game.players[8].x = 42; game.players[8].z = 7.5;
-    game.players[9].x = 34; game.players[9].z = 18;
-    game.players[10].x = 46; game.players[10].z = -8;
-    game.players[6].x = 51; game.players[6].z = -1;    /* away GK */
-    game.stats.passes = 23;
-    game.stats.attackingPasses = 15;
-    game.stats.peakShape = 5;
-    STM.takeBall(game, shooter);
-    game.shape = 5;
-    game.movePasses = 5;
-    /* The full chain behind the shot: origin + five receptions, the
-       last of them the shooter's own feet. */
-    game.chainScript = [
-      { x: -12, z: -14 }, { x: -2, z: 4 }, { x: 8, z: -6 },
-      { x: 18, z: 12 }, { x: 25, z: 2 }, { x: 30, z: 10 },
-    ];
-    STM.shapeShot(game, shooter);
-    for (let i = 0; i < 22; i++) STM.stepBall(ball, 1 / 60);
-    STM.updateScoreHud(game);
-    STM.updateShapeHud(game);
-    STM.updateLawHud(game);
-    frame = [21, 7.5, 21.5, 41.5, 1.2, 3];
-  } else if (mode === 'spent') {
-    /* The stamina cost: a carrier at 12% tried to shoot and the game
-       refused — the reason flashes, the ball goes sideways as a pass
-       instead, and two pressers are already on him. Shape 4, move of 6:
-       the ×2 tax is written on the strip. */
-    STM.resetMatch(game, 'home');
-    game.clock.seconds = 158;
-    game.clock.half = 2;
-    game.clock.state = 'play';
-    game.clock.running = false;
-    game.score.home = 1;
-    game.score.away = 1;
-    game.goals = [
-      { team: 'home', scorerName: 'Ember #9', at: 64 },
-      { team: 'away', scorerName: 'Harbour #10', at: 133 },
-    ];
-    const carrier = game.players[4];   /* home FW, spent */
-    carrier.x = 18; carrier.z = 4; carrier.facing = 0;
-    carrier.stamina = 12;
-    game.players[5].x = 30; game.players[5].z = -4;    /* the pass option */
-    game.players[3].x = 2; game.players[3].z = 14;
-    const press1 = game.players[9];
-    const press2 = game.players[10];
-    press1.x = 15.5; press1.z = 2.2; press1.pressTarget = carrier;
-    press2.x = 16.5; press2.z = 6.5; press2.pressTarget = carrier;
-    game.players[7].x = 36; game.players[7].z = 10;
-    game.players[8].x = 36; game.players[8].z = -12;
-    game.players[6].x = 51; game.players[6].z = 1;     /* away GK */
+       and goal in one frame, the chain arriving from the left and the
+       ghost of the 105x68 boundary lying beyond the goal. */
+    frame = [13, 9.5, 19, 34, 0.5, -4];
+  } else if (mode === 'wide') {
+    /* THE THEFT, WHOLE — the broadcast frame after three goals: the
+       live pitch at 87 x 56 with its amber glow, and OUTSIDE it the
+       three ghost boundaries of the sizes the goals have stolen, lying
+       on the full-size turf with the stands beyond. Both teams in
+       their scaled shapes, the ball in midfield. No card, no staging:
+       the geometry is the story. */
+    STM.stageScore(game, 2, 1, [
+      { team: 'home', scorerName: 'Ember #9', at: 41 },
+      { team: 'away', scorerName: 'Harbour #10', at: 88 },
+      { team: 'home', scorerName: 'Ember #7', at: 141 },
+    ], 150, 2);
+    const carrier = game.players[3];   /* home MF, on the ball */
+    game.players[5].x = 20; game.players[5].z = -8;
+    game.players[4].x = 8; game.players[4].z = 12;
+    game.players[10].x = 12; game.players[10].z = 6;
+    game.players[9].x = -4; game.players[9].z = -14;
     STM.takeBall(game, carrier);
     game.selected = carrier;
-    game.shape = 4;
-    game.movePasses = 6;
-    /* A long move's chain: origin + six receptions behind the spent
-       carrier — the ×2 tax made visible as distance covered. */
-    game.chainScript = [
-      { x: -26, z: -10 }, { x: -16, z: 6 }, { x: -7, z: -4 },
-      { x: 2, z: 9 }, { x: 9, z: -2 }, { x: 14, z: 8 }, { x: 18, z: 4 },
-    ];
-    game.stats.passes = 29;
-    game.stats.attackingPasses = 17;
-    game.stats.peakShape = 5;
-    STM.shapeShot(game, carrier);      /* refused: pass + reason flash */
-    for (let i = 0; i < 8; i++) STM.stepBall(ball, 1 / 60);
+    game.shape = 2;
+    game.movePasses = 2;
+    game.stats.passes = 31;
+    game.stats.attackingPasses = 19;
+    game.stats.peakShape = 4;
+    STM.flashReason(game, 'KICKOFF WAS 105 × 68 — THREE GOALS LATER THE PITCH IS 87 × 56');
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
-    frame = [3.5, 7.5, 17.5, 21.5, 0.6, 1];
-  } else if (mode === 'end') {
-    /* Full time: the result screen over the pitch, clock at the end. */
-    STM.resetMatch(game, 'home');
-    game.clock.seconds = 240;
-    game.clock.half = 2;
-    game.clock.state = 'fulltime';
-    game.clock.running = false;
-    game.score.home = 2;
-    game.score.away = 1;
-    game.goals = [
-      { team: 'home', scorerName: 'Ember #9', at: 64 },
-      { team: 'away', scorerName: 'Harbour #10', at: 133 },
-      { team: 'home', scorerName: 'Ember #7', at: 211 },
+    STM.updatePitchHud(game);
+  } else if (mode === 'crowded') {
+    /* FIVE GOALS IN — the smallest pitch, 75 x 48, and a box crowd
+       that would be a midfield huddle on the full size: carrier, wall,
+       keeper, presser and the pass option all inside one tight frame
+       around a goal that never shrank. Shape 5 is loaded; the chain
+       behind him is half the pitch long. */
+    STM.stageScore(game, 3, 2, [
+      { team: 'home', scorerName: 'Ember #9', at: 41 },
+      { team: 'away', scorerName: 'Harbour #10', at: 88 },
+      { team: 'home', scorerName: 'Ember #7', at: 141 },
+      { team: 'away', scorerName: 'Harbour #9', at: 172 },
+      { team: 'home', scorerName: 'Ember #9', at: 198 },
+    ], 205, 2);
+    const carrier = game.players[5];
+    const receiver = game.players[4];
+    carrier.x = 24; carrier.z = -5; carrier.facing = 0;
+    receiver.x = 29; receiver.z = 5; receiver.facing = 0;
+    game.players[3].x = 12; game.players[3].z = -12;
+    game.players[2].x = 2; game.players[2].z = 8;
+    game.players[1].x = -14; game.players[1].z = -6;
+    game.players[0].x = -36; game.players[0].z = 0;
+    const press1 = game.players[10];
+    press1.x = 21.5; press1.z = -2; press1.pressTarget = carrier;
+    game.players[9].x = 16; game.players[9].z = 9;
+    game.players[7].x = 30.5; game.players[7].z = -3;   /* the wall */
+    game.players[8].x = 30.5; game.players[8].z = -7.5;
+    game.players[6].x = 36; game.players[6].z = -1.5;   /* away GK */
+    carrier.stamina = 34;
+    receiver.stamina = 77;
+    STM.takeBall(game, carrier);
+    game.selected = carrier;
+    game.shape = 5;
+    game.movePasses = 5;
+    game.chainScript = [
+      { x: -8, z: 6 }, { x: 0, z: -4 }, { x: 8, z: 3 },
+      { x: 15, z: -6 }, { x: 20, z: 2 }, { x: 24, z: -5 },
     ];
+    game.stats.passes = 44;
+    game.stats.attackingPasses = 27;
+    game.stats.peakShape = 5;
+    STM.flashReason(game, 'FIVE GOALS IN — 75 × 48: THE BOX IS THE FINAL THIRD');
+    STM.updateScoreHud(game);
+    STM.updateShapeHud(game);
+    STM.updateLawHud(game);
+    STM.updatePitchHud(game);
+    frame = [11, 8, 15, 27, 0.8, -3];
+  } else if (mode === 'end') {
+    /* Full time on the smallest pitch the match reached: the result
+       screen over a 75 x 48 pitch ringed by four ghost boundaries —
+       the whole theft, visible in one frame behind the scoreline. */
+    STM.stageScore(game, 3, 2, [
+      { team: 'home', scorerName: 'Ember #9', at: 41 },
+      { team: 'away', scorerName: 'Harbour #10', at: 88 },
+      { team: 'home', scorerName: 'Ember #7', at: 141 },
+      { team: 'away', scorerName: 'Harbour #9', at: 172 },
+      { team: 'home', scorerName: 'Ember #9', at: 198 },
+    ], 240, 2);
+    game.clock.state = 'fulltime';
     game.stats.passes = 47;
     game.stats.attackingPasses = 28;
     game.stats.tackles = 11;
@@ -197,6 +199,7 @@ STM.applyShot = function applyShot(game, mode, seed) {
     STM.updateScoreHud(game);
     STM.updateShapeHud(game);
     STM.updateLawHud(game);
+    STM.updatePitchHud(game);
   }
   /* Sync every mesh once so the frozen frame is exactly the staged state. */
   STM.syncPlayerMeshes(game.players, game.renderer.camera);

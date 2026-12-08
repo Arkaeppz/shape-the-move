@@ -1,4 +1,4 @@
-// SHAPE THE MOVE — entrypoint (Node 22, standard library only).
+// THE PITCH SHRINKS — entrypoint (Node 22, standard library only).
 // Copies game/ and screenshots/ into the output directory and writes
 // /output/dossier.json with buildDossier from vendor/makefun-game.ts,
 // exactly the dossier the scorer rebuilds and byte-compares against.
@@ -21,4 +21,4 @@ writeFileSync(outDir + '/dossier.json', buildDossier(outDir, {
   game_max_files: 993,
   game_max_bytes: 50331648,
 }));
-console.log('SHAPE THE MOVE: wrote ' + outDir + '/dossier.json');
+console.log('THE PITCH SHRINKS: wrote ' + outDir + '/dossier.json');

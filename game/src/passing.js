@@ -51,6 +51,7 @@ STM.startPass = function startPass(game, passer, target) {
     targetX: tx, targetZ: tz, t: 0,
   };
   passer.hasBall = false;
+  passer.kickT = 0.42;   /* the boot swings: the kick pose in teams.js */
   return true;
 };
 
